@@ -366,8 +366,7 @@ class TestSourceResilience:
         assert failed_names == {"Vid 3", "Vid 7"}
 
     def test_four_of_ten_failing_ends_failed_below_threshold(self, mocker):
-        svc._jobs[RUN_ID] = {"status": "running", "stage": "queued",
-                             "started_at": None, "future": None}
+        svc._jobs[RUN_ID] = {"status": "running"}
         competitors = _ten_competitors()
         coverage = Coverage(quotes_retrieved=6, quotes_cited=6, citation_ratio=1.0)
         done, failed, _ = _wire_pipeline(
@@ -437,7 +436,7 @@ class TestCheckNotBusy:
     It guards the one-in-process-pipeline invariant, not abuse."""
 
     def test_raises_busy_429_when_a_pipeline_is_running(self):
-        svc._jobs["other-run"] = {"status": "running", "stage": "synthesis"}
+        svc._jobs["other-run"] = {"status": "running"}
 
         with pytest.raises(HTTPException) as exc:
             svc.check_not_busy()

@@ -11,13 +11,11 @@
 | config/        | Constants/tunables, prompts, regex, secrets. `constants.py` holds `MODEL_ROUTING` (§10.1) + engagement filters |
 | clients/       | One file per external service — `appstore.py`, `youtube.py`, `openai.py`, `supabase.py` |
 | ingestion/     | YouTube comment fetch + App Store review fetch                       |
-| preprocessing/ | `reviewPipeline.py`, `redact.py` (regex + NER PII strip)             |
+| preprocessing/ | `redact.py` (regex + NER PII strip), applied at the persist boundary |
 | llm/           | `preflight.py`, `synthesis.py`, `router.py` (stage→model resolver). Per-source extraction lives in `services/per_source_extraction_service.py` |
 | schemas/       | Pydantic boundary models — `runs.py` (v2 domain) |
 | api/           | One router per resource. `runs.py`, `health.py` (`GET /` liveness). Plus `errors.py` |
 | services/      | Orchestration — `idea_run_service`, `run_pipeline_service`, `preflight_service`, `per_source_extraction_service` |
-| jobs/          | Runnable entrypoints. `preflight_smoke.py` |
-| utilities/     | Cross-cutting helpers only                                           |
 | main.py        | App factory: `create_app()`, CORS, X-Robots-Tag middleware, routers, exception handlers |
 
 ## Layer Boundaries
@@ -25,7 +23,6 @@
   `preprocessing/`, `llm/` directly.
 - `services/` orchestrate pipeline stages and return data. No HTTP, no `__main__`.
 - Pipeline modules (`ingestion`, `preprocessing`, `llm`) don't import each other.
-- `jobs/` are thin shells: parse args/env, call a service, handle exit.
 
 ## v2 API Endpoints (PRD §7.2)
 - `POST /runs` — `{ idea }`. Runs pre-flight synchronously (≤10s),
@@ -99,7 +96,8 @@ read path filters a run out of the public surface by status any more.
   computed in Python from validated quote IDs.
 - `Quote` (keyed by `quote_id`): `source`, `source_id`, `text_redacted`, `like_count`.
 - `Coverage`: `quotes_retrieved`, `quotes_cited`, `citation_ratio`.
-- `RunResult` = strict terminal view; `RunStateResponse` = permissive any-stage view.
+- `RunStateResponse` = the single any-stage read view; pipeline-stage fields (gaps,
+  coverage) are optional so a `preflight_ready` row serialises cleanly.
 - `Competitor`, `PainItem`, `SourceMetadata` (idea-blinded extractor input),
   `PreflightResult`.
 

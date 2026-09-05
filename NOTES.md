@@ -70,7 +70,9 @@ Version 2.2:
 - User inputs their idea and pipeline returns a ranked list of evidence-backed canidate gaps validated through quoted complaints.
 
 July 10:
-_set_stage in run_pipeline_service is not being used
+~~_set_stage in run_pipeline_service is not being used~~
+DONE 2026-09-04 — removed. Nothing read `stage`/`started_at`/`future`;
+the job registry now holds only `status`.
 
 quote_pool is quite low, need to test using len to compare between filtered and quote_pool
 

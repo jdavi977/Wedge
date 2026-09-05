@@ -10,16 +10,8 @@ call sites (architecture-as-config, PRD §14.21).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from app.config.constants import MODEL_ROUTING
-
-Stage = Literal[
-    "preflight_classify",
-    "preflight_rank",
-    "per_source_extract",
-    "synthesis",
-]
 
 
 @dataclass(frozen=True)

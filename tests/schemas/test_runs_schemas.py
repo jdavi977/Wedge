@@ -24,7 +24,7 @@ from app.schemas.runs import (
     Quote,
     RunApprove,
     RunCreate,
-    RunResult,
+    RunStateResponse,
     RunStatus,
 )
 
@@ -242,12 +242,14 @@ class TestPartialSources:
             PartialSources(failed=[], succeeded_count=-1, total_count=0)
 
 
-class TestRunResult:
-    def test_full_round_trip(self):
-        rr = RunResult(
+class TestRunStateResponse:
+    def test_done_round_trip(self):
+        rs = RunStateResponse(
             run_id="11111111-1111-1111-1111-111111111111",
             idea="note app",
+            status="done",
             created_at=datetime(2026, 5, 28, 12, 0, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 5, 28, 12, 30, tzinfo=timezone.utc),
             category="notes",
             signal_strength="high",
             signal_reasoning="established consumer category",
@@ -256,15 +258,36 @@ class TestRunResult:
             quotes={"q1": _quote("q1"), "q2": _quote("q2")},
             coverage=Coverage(quotes_retrieved=184, quotes_cited=12, citation_ratio=0.065),
         )
-        assert RunResult.model_validate(rr.model_dump()) == rr
+        assert RunStateResponse.model_validate(rs.model_dump()) == rs
+
+    def test_preflight_ready_row_serialises_without_pipeline_fields(self):
+        """The permissive view is what GET /runs/:id serves at every stage, so a
+        pre-pipeline row must round-trip with gaps/coverage still empty."""
+        rs = RunStateResponse(
+            run_id="r",
+            idea="x",
+            status="preflight_ready",
+            created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
+            category="c",
+            signal_strength="medium",
+            signal_reasoning="r",
+            competitors=[_competitor()],
+        )
+        assert rs.gaps == []
+        assert rs.quotes == {}
+        assert rs.coverage is None
+        assert RunStateResponse.model_validate(rs.model_dump()) == rs
 
     def test_carries_no_idea_match(self):
         """The idea-match stage was folded away (#88, spec A4) — a terminal
         result is gaps + quotes + coverage, with no separate match verdict."""
-        rr = RunResult(
+        rs = RunStateResponse(
             run_id="r",
             idea="x",
+            status="done",
             created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             category="c",
             signal_strength="medium",
             signal_reasoning="r",
@@ -273,4 +296,4 @@ class TestRunResult:
             quotes={"q1": _quote("q1"), "q2": _quote("q2")},
             coverage=Coverage(quotes_retrieved=10, quotes_cited=2, citation_ratio=0.2),
         )
-        assert "idea_match" not in rr.model_dump()
+        assert "idea_match" not in rs.model_dump()

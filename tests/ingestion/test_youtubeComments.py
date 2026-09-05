@@ -1,32 +1,11 @@
 """Tests for app/ingestion/youtubeComments.py.
 
-Pure URL parsing runs for real. The clients/youtube.py wrappers are mocked —
-ingestion no longer touches googleapiclient directly.
+The clients/youtube.py wrappers are mocked — ingestion no longer touches
+googleapiclient directly.
 """
 from __future__ import annotations
 
-from app.ingestion.youtubeComments import (
-    getMostPopularVideos,
-    getVideoId,
-    getYoutubeComments,
-)
-
-
-class TestGetVideoId:
-    def test_standard_watch_url(self):
-        assert getVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-
-    def test_short_youtu_be_url(self):
-        assert getVideoId("https://youtu.be/dQw4w9WgXcQ") == "dQw4w9WgXcQ"
-
-    def test_shorts_url(self):
-        assert getVideoId("https://www.youtube.com/shorts/abc123XYZ") == "abc123XYZ"
-
-    def test_unrecognized_url_returns_empty(self):
-        assert getVideoId("https://example.com/video") == ""
-
-    def test_watch_url_without_v_param_returns_empty(self):
-        assert getVideoId("https://www.youtube.com/watch") == ""
+from app.ingestion.youtubeComments import getYoutubeComments
 
 
 class TestGetYoutubeComments:
@@ -60,35 +39,3 @@ class TestGetYoutubeComments:
         called_with = (*args, *kwargs.values())
         assert "xyz789" in called_with
         assert "time" in called_with
-
-
-class TestGetMostPopularVideos:
-    def test_returns_rows_from_client(self, mocker):
-        domain_rows = [
-            {
-                "Id": "v1",
-                "Title": "First",
-                "Thumbnail": {"url": "mx", "width": 1280, "height": 720},
-            },
-        ]
-        mocker.patch(
-            "app.ingestion.youtubeComments.list_most_popular",
-            return_value=domain_rows,
-        )
-
-        result = getMostPopularVideos(20)
-
-        assert result == domain_rows
-
-    def test_passes_category_id_to_client(self, mocker):
-        spy = mocker.patch(
-            "app.ingestion.youtubeComments.list_most_popular",
-            return_value=[],
-        )
-
-        getMostPopularVideos(28)
-
-        spy.assert_called_once()
-        args, kwargs = spy.call_args
-        called_with = (*args, *kwargs.values())
-        assert 28 in called_with

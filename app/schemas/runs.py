@@ -144,20 +144,6 @@ class PreflightResult(BaseModel):
         return 0 < len(self.candidates) < LOW_SIGNAL_CANDIDATE_THRESHOLD
 
 
-class RunResult(BaseModel):
-    run_id: str
-    idea: str
-    created_at: datetime
-    category: str
-    signal_strength: SignalStrength
-    signal_reasoning: str
-    competitors: List[Competitor]
-    gaps: List[GapItem]
-    quotes: dict[str, Quote]
-    coverage: Coverage
-    partial_sources: Optional[PartialSources] = None
-
-
 class RunCreateResponse(BaseModel):
     run_id: str
     status: RunStatus
@@ -165,12 +151,12 @@ class RunCreateResponse(BaseModel):
 
 
 class RunStateResponse(BaseModel):
-    """Permissive view of a single `idea_runs` row at any lifecycle stage.
+    """View of a single `idea_runs` row at any lifecycle stage.
 
     Fields populated by later pipeline stages (gaps, coverage) are optional so a
-    `preflight_ready` row serialises cleanly. Once slice 1's background pipeline
-    lands, the `done` view is the union of this shape and the `gaps` table —
-    RunResult stays the strict "terminal" view.
+    `preflight_ready` row serialises cleanly; a `done` row fills them all. This
+    is the only read shape GET /runs/:id serves — the frontend switches on
+    `status` rather than on a separate terminal model.
     """
 
     run_id: str

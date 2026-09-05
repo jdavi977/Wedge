@@ -32,7 +32,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import BackgroundTasks, HTTPException, status
@@ -87,20 +86,10 @@ if not any(isinstance(h, logging.FileHandler) for h in logger.handlers):
 # Spec §8: cap concurrent OpenAI calls while all sources fan out in parallel.
 _OPENAI_CONCURRENCY = 5
 
-# In-memory job registry (spec §4). Lost on restart by design — slice 2 adds the
-# restart → failed transition. Keyed by run_id; values:
-#   { "status", "stage", "started_at", "future" }
+# In-memory job registry (spec §4). Lost on restart by design — the restart →
+# failed transition happens on read (idea_run_service). Keyed by run_id; the
+# value is `{"status": "running" | "done" | "failed"}`.
 _jobs: dict[str, dict] = {}
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _set_stage(run_id: str, stage: str) -> None:
-    job = _jobs.get(run_id)
-    if job is not None:
-        job["stage"] = stage
 
 
 def is_pipeline_live(run_id: str) -> bool:
@@ -115,19 +104,13 @@ def is_pipeline_live(run_id: str) -> bool:
     return job is not None and job.get("status") == "running"
 
 
-def has_running_pipeline() -> bool:
-    """True when a background pipeline is currently `running` on this instance.
-
-    The concurrency guard (spec §6, issue #59 Q2) reuses this registry: it counts
-    active *pipelines* (post-approve), not in-flight synchronous pre-flights, so
-    a second POST /runs while a pipeline runs returns `429 busy`. Done/failed jobs
-    stay in `_jobs` as a thin audit trail but don't count as active.
-    """
-    return any(job.get("status") == "running" for job in _jobs.values())
-
-
 def check_not_busy() -> None:
     """Raise `429 busy` when a pipeline is already running on this instance.
+
+    The guard (spec §6, issue #59 Q2) counts active *pipelines* (post-approve),
+    not in-flight synchronous pre-flights, so a second POST /runs while a
+    pipeline runs returns `429 busy`. Done/failed jobs stay in `_jobs` as a thin
+    audit trail but don't count as active.
 
     This is the one guard left on the `POST /runs` front door. It is not an abuse
     control — the per-IP rate limit and the daily OpenAI budget were removed once
@@ -136,7 +119,7 @@ def check_not_busy() -> None:
     concurrent run would interleave with the first rather than queue behind it.
     A run queue is the v1.1 answer (PRD §15).
     """
-    if has_running_pipeline():
+    if any(job.get("status") == "running" for job in _jobs.values()):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="A run is already in progress. Please try again shortly.",
@@ -193,12 +176,7 @@ def approve(
             status_code=status.HTTP_409_CONFLICT,
             detail="Run is no longer 'preflight_ready' (already approved?)",
         )
-    _jobs[run_id] = {
-        "status": "running",
-        "stage": "queued",
-        "started_at": _now(),
-        "future": None,
-    }
+    _jobs[run_id] = {"status": "running"}
 
     # `idea` enters scope here only for synthesis — never threaded into
     # _process_source (spec §13 idea-blinding).
@@ -378,7 +356,6 @@ async def run_pipeline(
 ) -> None:
     """Background task: fan out, synthesise, persist. Sets terminal status last."""
     try:
-        _set_stage(run_id, "extracting")
         semaphore = asyncio.Semaphore(_OPENAI_CONCURRENCY)
         # Each task swallows its own failure into a `_SourceFailure`, so the
         # fan-out never cancels siblings — no `return_exceptions` needed because
@@ -405,7 +382,6 @@ async def run_pipeline(
             job = _jobs.get(run_id)
             if job is not None:
                 job["status"] = "failed"
-                job["stage"] = "failed"
             return
 
         # Some sources may have failed but the threshold held — record the
@@ -431,12 +407,10 @@ async def run_pipeline(
             all_pain.extend(outcome.pain_items)
             all_quotes.extend(outcome.quotes)
 
-        _set_stage(run_id, "synthesis")
         gaps, coverage = await asyncio.to_thread(
             synthesis_stage.synthesize, idea, all_quotes, all_pain
         )
 
-        _set_stage(run_id, "persisting")
         quotes_map = {q.quote_id: q.model_dump() for q in all_quotes}
         # Gaps land BEFORE the status flip so `status='done'` is genuinely the
         # last write (spec §8). The done view reads gaps only once status is
@@ -453,7 +427,6 @@ async def run_pipeline(
         job = _jobs.get(run_id)
         if job is not None:
             job["status"] = "done"
-            job["stage"] = "done"
         logger.info(
             "run_done run_id=%s gaps=%d quotes=%d", run_id, len(gaps), len(all_quotes)
         )
@@ -470,4 +443,3 @@ async def run_pipeline(
             job = _jobs.get(run_id)
             if job is not None:
                 job["status"] = "failed"
-                job["stage"] = "failed"

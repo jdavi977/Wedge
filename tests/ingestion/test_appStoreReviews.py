@@ -1,21 +1,11 @@
 """Tests for app/ingestion/appStoreReviews.py.
 
-Pure URL parsing runs for real. The iTunes RSS client is mocked because we
-don't want to hit the live feed in tests.
+The iTunes RSS client is mocked because we don't want to hit the live feed
+in tests.
 """
 from __future__ import annotations
 
-from app.ingestion.appStoreReviews import getAppId, getAppReviews
-
-
-class TestGetAppId:
-    def test_extracts_id_from_app_store_url(self):
-        url = "https://apps.apple.com/us/app/example/id123456789"
-        assert getAppId(url) == "123456789"
-
-    def test_extracts_id_with_trailing_path(self):
-        url = "https://apps.apple.com/us/app/example/id987654321?mt=8"
-        assert getAppId(url) == "987654321?mt=8"
+from app.ingestion.appStoreReviews import getAppReviews
 
 
 def _domain_row(rating, title, content, votes):

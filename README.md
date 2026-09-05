@@ -88,8 +88,8 @@ Solo founders and indie builders wanting to validate a product idea before commm
       |
       v
 [ Pipeline ] --> ingestion (YouTube comments, App Store reviews)
-      |          --> preprocessing (filter, PII redaction)
       |          --> per-source extraction (idea-blinded)
+      |          --> preprocessing (PII redaction)
       |          --> synthesis (cross-competitor gaps + quote grounding)
       v
 [ Supabase / Postgres ] --> GET /runs/:id
@@ -102,7 +102,7 @@ Solo founders and indie builders wanting to validate a product idea before commm
 | [`app/api/`](app/api/) | FastAPI routers — one per resource, calls services only |
 | [`app/services/`](app/services/) | Orchestration: pre-flight, run pipeline, extraction |
 | [`app/ingestion/`](app/ingestion/) | YouTube comment + App Store review fetching |
-| [`app/preprocessing/`](app/preprocessing/) | Engagement filtering, PII redaction (regex + NER) |
+| [`app/preprocessing/`](app/preprocessing/) | PII redaction (regex + NER) at the persist boundary |
 | [`app/llm/`](app/llm/) | Prompting, stage→model routing, JSON response validation |
 | [`app/schemas/`](app/schemas/) | Pydantic models for every external boundary |
 | [`frontend/src/`](frontend/src/) | React 19 + Vite SPA (feed, new run, run result) |

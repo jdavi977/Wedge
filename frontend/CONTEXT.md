@@ -97,6 +97,18 @@ non-terminal (`pending` / `preflight_ready` / `running`) and stops on
   count under a second label (shown beside it as if independent).
 - **Coverage line:** render `coverage` as e.g. *"12 of 184 retrieved quotes were
   cited (6%)"*.
+- **Colour-coded sources:** each competitor gets a hue from `sourceColorMap`
+  (`src/format.js`), keyed by `identifier` — the same id a quote carries in
+  `source_id` — and assigned by position in the approved competitor list, so a
+  source keeps its colour for the life of the run regardless of gap order. It
+  paints the app/video name and left rule on every `QuoteBlock` and the
+  "Surfaced in" chips, and the Running page uses the same map so the hues are
+  familiar before the result loads. Use the three steps by job: `ink` for text
+  (AA 4.5:1 on white), `mark` for rules/dots, `tint` for chip backgrounds only.
+  Colour is always **redundant** — the source name is spelled out beside every
+  swatch — because only the first four slots clear the CVD and normal-vision
+  separation floors; sources past the eight-hue ramp take
+  `NEUTRAL_SOURCE_COLOR` rather than a generated hue. Do not cycle the ramp.
 - The page ends at the gap list + a "Start another run" CTA. The thumbs-up
   control, direction prompt, and "Report this run" link were **removed** with
   the feedback + report surface in the scope-down (#89) — the Result page is

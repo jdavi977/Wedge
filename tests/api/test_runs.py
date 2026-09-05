@@ -440,7 +440,7 @@ def _mock_create_run_success(mocker):
 def test_post_runs_busy_429_when_a_pipeline_is_running(client, mocker):
     from app.services import run_pipeline_service
 
-    run_pipeline_service._jobs["other-run"] = {"status": "running", "stage": "synthesis"}
+    run_pipeline_service._jobs["other-run"] = {"status": "running"}
 
     response = client.post("/runs", json={"idea": "x"})
 

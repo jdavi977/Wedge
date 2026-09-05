@@ -163,7 +163,7 @@ def test_get_run_integration_orphaned_running_via_real_jobs_registry(mocker):
 def test_get_run_integration_live_job_in_registry_not_reconciled(mocker):
     """A present, running `_jobs` entry blocks reconciliation (no clobber)."""
     run_pipeline_service._jobs.clear()
-    run_pipeline_service._jobs["r1"] = {"status": "running", "stage": "synthesis"}
+    run_pipeline_service._jobs["r1"] = {"status": "running"}
     try:
         mocker.patch.object(
             idea_run_service, "get_idea_run", return_value=_running_row()
