@@ -2,7 +2,6 @@
   "source_metadata": {
     "source": "youtube",
     "source_id": "notion_review_video",
-    "category": "productivity",
     "title": "Notion review after 2 years"
   },
   "comments": [
@@ -11,8 +10,8 @@
     {"Likes": 60,  "Text": "Paying $10 a month for what's basically a glorified wiki is highway robbery."},
     {"Likes": 33,  "Text": "I genuinely love the database views, no complaints there."},
     {"Likes": 71,  "Text": "Tried to draft a doc on the subway and lost half of it when I got back to wifi. Never again."},
-    {"Likes": 12,  "Text": "Below-threshold comment that should not enter the quote pool under productivity defaults."},
-    {"Likes": 5,   "Text": "Also below threshold, even shorter."},
-    {"Likes": 0,   "Text": "Zero-engagement reply, definitely should drop out."}
+    {"Likes": 12,  "Text": "Search is slow enough that I gave up and used the browser find bar instead."},
+    {"Likes": 5,   "Text": "Export to PDF mangles the table layout every single time."},
+    {"Likes": 0,   "Text": "Zero-like reply nobody endorsed; dropped by the youtube floor."}
   ]
 }

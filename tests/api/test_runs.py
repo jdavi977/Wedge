@@ -23,7 +23,6 @@ def _row(
     run_id: str = "11111111-1111-1111-1111-111111111111",
     idea: str = "note-taking app with better offline sync",
     status_: str = "pending",
-    category: str | None = None,
     competitors: list[dict] | None = None,
     updated_at: str = "2026-05-28T10:00:00+00:00",
 ) -> dict:
@@ -31,7 +30,6 @@ def _row(
         "id": run_id,
         "idea": idea,
         "status": status_,
-        "category": category,
         "competitors_json": competitors or [],
         "quotes_json": {},
         "coverage_json": None,
@@ -43,7 +41,6 @@ def _row(
 
 def _preflight() -> PreflightResult:
     return PreflightResult(
-        category="note-taking",
         candidates=[
             Competitor(
                 source="appstore",
@@ -59,7 +56,6 @@ def test_post_runs_inserts_row_runs_preflight_and_returns_preflight_ready(client
     pending = _row()
     ready = _row(
         status_="preflight_ready",
-        category="note-taking",
         competitors=[{
             "source": "appstore", "url": "https://apps.apple.com/obsidian",
             "name": "Obsidian", "identifier": "md.obsidian",
@@ -85,14 +81,12 @@ def test_post_runs_inserts_row_runs_preflight_and_returns_preflight_ready(client
     body = response.json()
     assert body["run_id"] == pending["id"]
     assert body["status"] == "preflight_ready"
-    assert body["preflight"]["category"] == "note-taking"
     assert len(body["preflight"]["candidates"]) == 1
 
     insert.assert_called_once_with("note-taking app with better offline sync")
     update.assert_called_once()
     update_kwargs = update.call_args.kwargs
     assert update_kwargs["run_id"] == pending["id"]
-    assert update_kwargs["category"] == "note-taking"
     assert update_kwargs["candidates"] == [{
         "source": "appstore", "url": "https://apps.apple.com/obsidian",
         "name": "Obsidian", "identifier": "md.obsidian",
@@ -125,7 +119,6 @@ def test_post_runs_then_get_runs_returns_current_state(client, mocker):
     pending = _row()
     ready = _row(
         status_="preflight_ready",
-        category="note-taking",
         competitors=[{
             "source": "appstore", "url": "https://apps.apple.com/obsidian",
             "name": "Obsidian", "identifier": "md.obsidian",
@@ -153,14 +146,13 @@ def test_post_runs_then_get_runs_returns_current_state(client, mocker):
     body = get.json()
     assert body["run_id"] == run_id
     assert body["status"] == "preflight_ready"
-    assert body["category"] == "note-taking"
     assert body["competitors"][0]["identifier"] == "md.obsidian"
 
 
 def test_get_run_sets_x_robots_tag_header(client, mocker):
     mocker.patch(
         "app.services.idea_run_service.get_idea_run",
-        return_value=_row(status_="preflight_ready", category="c"),
+        return_value=_row(status_="preflight_ready"),
     )
 
     response = client.get("/runs/11111111-1111-1111-1111-111111111111")
@@ -182,7 +174,7 @@ def test_get_run_missing_id_returns_404(client, mocker):
 
 
 def test_get_done_run_includes_gaps_from_gaps_table(client, mocker):
-    done = _row(status_="preflight_ready", category="productivity")
+    done = _row(status_="preflight_ready")
     done["status"] = "done"
     mocker.patch(
         "app.services.idea_run_service.get_idea_run", return_value=done,
@@ -211,7 +203,7 @@ def test_get_done_run_includes_gaps_from_gaps_table(client, mocker):
 def test_get_done_run_surfaces_partial_sources_banner(client, mocker):
     # A run that completed above the 70% threshold persists partial_sources_json;
     # GET /runs/:id must surface it so the frontend can render the banner (#60).
-    done = _row(status_="done", category="productivity")
+    done = _row(status_="done")
     done["partial_sources_json"] = {
         "failed": [{"source": "youtube", "name": "Vid 3", "reason": "RuntimeError: boom"}],
         "succeeded_count": 9,
@@ -232,7 +224,7 @@ def test_get_done_run_surfaces_partial_sources_banner(client, mocker):
 def test_get_preflight_run_does_not_query_gaps(client, mocker):
     mocker.patch(
         "app.services.idea_run_service.get_idea_run",
-        return_value=_row(status_="preflight_ready", category="c"),
+        return_value=_row(status_="preflight_ready"),
     )
     gaps = mocker.patch("app.services.idea_run_service.list_gaps_for_run")
 
@@ -301,8 +293,7 @@ def test_approve_validates_body_requires_competitors(client):
 def test_approve_happy_path_returns_running_and_enqueues(client, mocker):
     mocker.patch(
         "app.services.run_pipeline_service.get_idea_run",
-        return_value=_row(status_="preflight_ready", category="productivity",
-                          competitors=_candidates(5)),
+        return_value=_row(status_="preflight_ready", competitors=_candidates(5)),
     )
     mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
     # Stub the background task so the pipeline doesn't actually run under TestClient.
@@ -325,8 +316,7 @@ def test_approve_below_threshold_without_ack_returns_400(client, mocker):
     # Fewer than LOW_SIGNAL_CANDIDATE_THRESHOLD pre-flight candidates → ack required.
     mocker.patch(
         "app.services.run_pipeline_service.get_idea_run",
-        return_value=_row(status_="preflight_ready", category="b2b-saas",
-                          competitors=_candidates(2)),
+        return_value=_row(status_="preflight_ready", competitors=_candidates(2)),
     )
     running = mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
 
@@ -342,8 +332,7 @@ def test_approve_below_threshold_without_ack_returns_400(client, mocker):
 def test_approve_below_threshold_with_ack_proceeds(client, mocker):
     mocker.patch(
         "app.services.run_pipeline_service.get_idea_run",
-        return_value=_row(status_="preflight_ready", category="b2b-saas",
-                          competitors=_candidates(2)),
+        return_value=_row(status_="preflight_ready", competitors=_candidates(2)),
     )
     mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
     mocker.patch("app.services.run_pipeline_service.run_pipeline")
@@ -361,8 +350,7 @@ def test_approve_at_threshold_proceeds_without_ack(client, mocker):
     # >= threshold candidates approve freely even when the LLM graded the run "low".
     mocker.patch(
         "app.services.run_pipeline_service.get_idea_run",
-        return_value=_row(status_="preflight_ready", category="b2b-saas",
-                          competitors=_candidates(4)),
+        return_value=_row(status_="preflight_ready", competitors=_candidates(4)),
     )
     mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
     mocker.patch("app.services.run_pipeline_service.run_pipeline")
@@ -409,7 +397,7 @@ def test_approve_missing_run_returns_404(client, mocker):
 def _mock_create_run_success(mocker):
     """Wire idea_run_service.create_run to succeed so guards are the only gate."""
     pending = _row()
-    ready = _row(status_="preflight_ready", category="note-taking")
+    ready = _row(status_="preflight_ready")
     mocker.patch("app.services.idea_run_service.insert_idea_run", return_value=pending)
     mocker.patch("app.services.idea_run_service.update_idea_run_preflight",
                  return_value=ready)

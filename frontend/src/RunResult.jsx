@@ -38,7 +38,7 @@ import {
   MetricCell,
   StepBadge,
 } from "./components/atoms";
-import { absoluteTime, categoryLabel, sourceColor, sourceColorFromToken, sourceLabel } from "./format";
+import { absoluteTime, sourceColor, sourceColorFromToken, sourceLabel } from "./format";
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 const POLL_MS = 5000; // spec open question #1 — confirmed 5s.
@@ -483,9 +483,6 @@ function ResultHeader({ run }) {
           {/* `RunStateResponse` has no completed_at; on a terminal run updated_at
               is the moment it finished. */}
           <span>{absoluteTime(run.updated_at)}</span>
-        </div>
-        <div style={{ display: "flex", gap: ".5rem", alignItems: "center" }}>
-          {run.category && <Pill muted>{categoryLabel(run.category)}</Pill>}
         </div>
       </div>
       <h1 className="tie-hero-title" style={{ fontSize: "2.4rem", marginBottom: 0, textWrap: "balance" }}>

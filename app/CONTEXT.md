@@ -8,7 +8,7 @@
 ## Module Map
 | Folder         | Role                                                                 |
 |----------------|---------------------------------------------------------------------|
-| config/        | Constants/tunables, prompts, regex, secrets. `constants.py` holds `MODEL_ROUTING` (§10.1) + engagement filters |
+| config/        | Constants/tunables, prompts, regex, secrets. `constants.py` holds `MODEL_ROUTING` (§10.1) + pipeline thresholds |
 | clients/       | One file per external service — `appstore.py`, `youtube.py`, `openai.py`, `supabase.py` |
 | ingestion/     | YouTube comment fetch + App Store review fetch                       |
 | preprocessing/ | `redact.py` (regex + NER PII strip), applied at the persist boundary |

@@ -136,7 +136,6 @@ class TestCoverage:
 class TestPreflightResult:
     def test_round_trip(self):
         pr = PreflightResult(
-            category="notes",
             candidates=[_competitor()],
         )
         assert PreflightResult.model_validate(pr.model_dump()) == pr
@@ -144,7 +143,6 @@ class TestPreflightResult:
     def test_no_sources_false_when_candidates_present(self):
         # US-S1 signal (slice 2 §6): driven by candidate count, serialised out.
         pr = PreflightResult(
-            category="notes",
             candidates=[_competitor()],
         )
         assert pr.no_sources is False
@@ -152,7 +150,6 @@ class TestPreflightResult:
 
     def test_no_sources_true_when_zero_candidates(self):
         pr = PreflightResult(
-            category="notes",
             candidates=[],
         )
         assert pr.no_sources is True
@@ -160,7 +157,6 @@ class TestPreflightResult:
 
     def _pr(self, n_candidates):
         return PreflightResult(
-            category="notes",
             candidates=[
                 _competitor(identifier=f"c{i}") for i in range(n_candidates)
             ],
@@ -233,7 +229,6 @@ class TestRunStateResponse:
             status="done",
             created_at=datetime(2026, 5, 28, 12, 0, tzinfo=timezone.utc),
             updated_at=datetime(2026, 5, 28, 12, 30, tzinfo=timezone.utc),
-            category="notes",
             competitors=[_competitor()],
             gaps=[_gap()],
             quotes={"q1": _quote("q1"), "q2": _quote("q2")},
@@ -250,7 +245,6 @@ class TestRunStateResponse:
             status="preflight_ready",
             created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
-            category="c",
             competitors=[_competitor()],
         )
         assert rs.gaps == []
@@ -267,7 +261,6 @@ class TestRunStateResponse:
             status="done",
             created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
-            category="c",
             competitors=[_competitor()],
             gaps=[_gap()],
             quotes={"q1": _quote("q1"), "q2": _quote("q2")},
@@ -286,9 +279,22 @@ class TestRunStateResponse:
             status="done",
             created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
-            category="c",
             competitors=[_competitor()],
         )
         dumped = rs.model_dump()
         assert "signal_strength" not in dumped
         assert "signal_reasoning" not in dumped
+
+    def test_carries_no_category(self):
+        """The pre-flight category guess was removed: a free-form label the LLM
+        invented from the idea string, rendered to the user as fact and never
+        read by any stage (extraction keys off source, never category)."""
+        rs = RunStateResponse(
+            run_id="r",
+            idea="x",
+            status="done",
+            created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
+            competitors=[_competitor()],
+        )
+        assert "category" not in rs.model_dump()

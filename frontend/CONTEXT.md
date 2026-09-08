@@ -35,14 +35,14 @@ chrome rules needing `:hover` / media queries live in `src/App.css`. Everything
 else is inline `style` objects, as in the prototype.
 
 Where the prototype and the API disagree, **the API wins** — the prototype was
-drawn against mock data. Notably: `GET /runs` carries no category / signal /
-top-gap, `GapItem` has no `summary`, and the pipeline's per-source stage is not
+drawn against mock data. Notably: `GET /runs` carries no signal / top-gap,
+`GapItem` has no `summary`, and the pipeline's per-source stage is not
 exposed, so the running page is deliberately indeterminate rather than faking
 progress. The prototype's `target_gap` field, thumbs-up, direction prompt and
 report dialog are **not ported** — those surfaces were cut (#76, #89).
 
 Shared atoms live in `components/atoms.jsx`; display helpers (`relativeTime`,
-`categoryLabel`) in `src/format.js`. Reuse them instead of ad-hoc hex values or
+`absoluteTime`) in `src/format.js`. Reuse them instead of ad-hoc hex values or
 a fourth copy of the time formatter.
 
 ## Run Lifecycle (what the UI polls)

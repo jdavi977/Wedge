@@ -54,7 +54,6 @@ def _row(
         "id": RUN_ID,
         "idea": "note-taking app with better offline sync",
         "status": status_,
-        "category": "productivity",
         "competitors_json": [
             _competitor(identifier=f"vid_{i}").model_dump()
             for i in range(candidate_count)
@@ -193,7 +192,7 @@ class TestRunPipeline:
 
         asyncio.run(svc.run_pipeline(
             run_id=RUN_ID, idea="idea",
-            category="productivity", competitors=competitors,
+            competitors=competitors,
         ))
 
         failed.assert_not_called()
@@ -222,7 +221,7 @@ class TestRunPipeline:
                              return_value=([_gap()], Coverage(quotes_retrieved=2, quotes_cited=2, citation_ratio=1.0)))
 
         asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="my idea",
-                                     category="productivity", competitors=competitors))
+                                     competitors=competitors))
 
         args = synth.call_args.args
         assert args[0] == "my idea"          # idea
@@ -243,7 +242,7 @@ class TestRunPipeline:
         done = mocker.patch.object(svc, "update_idea_run_done")
 
         asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
-                                     category="productivity", competitors=competitors))
+                                     competitors=competitors))
 
         persisted = done.call_args.kwargs["quotes"]["q01"]["text_redacted"]
         assert "john@example.com" not in persisted
@@ -273,7 +272,7 @@ class TestRunPipeline:
         mocker.patch.object(svc, "extract_per_source", side_effect=_tracking_extract)
 
         asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
-                                     category="productivity", competitors=competitors))
+                                     competitors=competitors))
 
         assert state["max"] <= svc._OPENAI_CONCURRENCY
         assert state["max"] > 1  # genuinely concurrent, not serialised
@@ -332,7 +331,7 @@ class TestSourceResilience:
                              return_value=([_gap()], coverage))
 
         asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
-                                     category="productivity", competitors=competitors))
+                                     competitors=competitors))
 
         failed.assert_not_called()
         done.assert_called_once()
@@ -353,7 +352,7 @@ class TestSourceResilience:
         mocker.patch("app.llm.synthesis.synthesize", return_value=([_gap()], coverage))
 
         asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
-                                     category="productivity", competitors=competitors))
+                                     competitors=competitors))
 
         failed.assert_not_called()
         done.assert_called_once()
@@ -374,7 +373,7 @@ class TestSourceResilience:
         )
 
         asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
-                                     category="productivity", competitors=competitors))
+                                     competitors=competitors))
 
         done.assert_not_called()
         failed.assert_called_once()
@@ -397,7 +396,7 @@ class TestSourceResilience:
                              return_value=([_gap()], coverage))
 
         asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
-                                     category="productivity", competitors=competitors))
+                                     competitors=competitors))
 
         failed.assert_not_called()
         done.assert_called_once()

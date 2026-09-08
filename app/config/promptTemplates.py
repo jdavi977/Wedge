@@ -16,8 +16,7 @@ real competitor apps and discussion videos.
 Return JSON with this exact schema:
 {
   "appstore": [string, ...],   // 2-3 App Store search queries
-  "youtube":  [string, ...],   // 2-3 YouTube search queries
-  "category": string           // best-guess product category
+  "youtube":  [string, ...]    // 2-3 YouTube search queries
 }
 """
 

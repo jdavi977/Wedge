@@ -4,8 +4,9 @@ Spec: planning/specs/v2-slice-1-end-to-end_spec.md §8 (pipeline) + §13 (risk).
 
 One call handles one source (one YouTube video OR one App Store app). Pipeline:
 
-    comments → engagement filter (category-keyed, PRD §7.5)
+    comments → per-source engagement floor (opt-in via MIN_ENGAGEMENT_VOTES)
     → promote to Quote pool with stable quote_ids
+    → trim pool to PER_SOURCE_PROMPT_TOKEN_BUDGET (highest-vote quotes first)
     → idea-free LLM prompt via router.resolve('per_source_extract')
     → parse + drop pain items citing IDs not in the pool
     → (PainItem[], Quote[])
@@ -27,12 +28,17 @@ import json
 import logging
 import time
 from collections import OrderedDict
+from math import ceil
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from app.clients.openai import create_chat_completion
-from app.config.constants import engagement_threshold
+from app.config.constants import (
+    MIN_ENGAGEMENT_VOTES,
+    PER_SOURCE_PROMPT_TOKEN_BUDGET,
+    TOKEN_ESTIMATE_CHARS_PER_TOKEN,
+)
 from app.llm.json_response import strip_code_fence
 from app.llm.router import resolve
 from app.schemas.runs import PainItem, Quote, SourceMetadata
@@ -148,6 +154,9 @@ def _engagement_value(row: dict, source: str) -> int:
 
     YouTube rows carry `Likes` (int). App Store rows from the iTunes RSS feed
     carry `vote_count` (string). Bad / missing values coerce to 0.
+
+    Feeds `Quote.like_count` on every source, and the `MIN_ENGAGEMENT_VOTES`
+    floor on the sources that opt into one.
     """
     field = "Likes" if source == "youtube" else "vote_count"
     try:
@@ -179,11 +188,23 @@ def _quote_id(source_id: str, text: str) -> str:
     return f"q_{digest}"
 
 
-def _filter_by_engagement(
-    comments: list[dict], source: str, category: str
-) -> list[dict]:
-    threshold = engagement_threshold(source, category)
-    return [row for row in comments if _engagement_value(row, source) >= threshold]
+def _filter_by_engagement(comments: list[dict], source: str) -> list[dict]:
+    """Apply *source*'s engagement floor, if it has opted into one.
+
+    A source absent from `MIN_ENGAGEMENT_VOTES` is passed through untouched —
+    App Store reviews are unlisted because 0 helpful votes is the norm there
+    even for substantive reviews, so a floor would cut complaints for lack of
+    voters rather than lack of merit.
+
+    Keyed by source, never by category: the per-category table this replaced
+    keyed off an unconstrained LLM category guess, so a paraphrase silently fell
+    back to a stricter row and cut real complaints. `source` is set by the
+    pipeline, so no LLM output can move a floor.
+    """
+    floor = MIN_ENGAGEMENT_VOTES.get(source)
+    if floor is None:
+        return list(comments)
+    return [row for row in comments if _engagement_value(row, source) >= floor]
 
 
 def _build_quote_pool(
@@ -214,13 +235,66 @@ def _build_quote_pool(
     return list(seen.values())
 
 
+def _estimate_tokens(text: str) -> int:
+    """Approximate the token cost of *text*, rounding up.
+
+    Intentionally an estimate, not a measurement: it guards a budget with
+    headroom rather than reporting usage, so a char-ratio heuristic biased to
+    overestimate beats adding a tokenizer dependency. See
+    `TOKEN_ESTIMATE_CHARS_PER_TOKEN` for why the divisor runs low.
+    """
+    return ceil(len(text) / TOKEN_ESTIMATE_CHARS_PER_TOKEN)
+
+
+def _quote_line(quote: Quote) -> str:
+    """One quote's line in the user message.
+
+    Shared with `_build_user_message` on purpose — the budget is only honest if
+    the line it prices is the line the prompt actually carries.
+    """
+    return f'  {quote.quote_id} (likes={quote.like_count}): "{quote.text_redacted}"'
+
+
+def _fit_quotes_to_budget(
+    quotes: list[Quote], metadata: SourceMetadata
+) -> list[Quote]:
+    """Trim the pool so the prompt fits `PER_SOURCE_PROMPT_TOKEN_BUDGET`.
+
+    Quotes are admitted highest-vote first (ties by original order). A quote
+    that does not fit is *skipped*, not treated as a stopping point: stopping at
+    the first oversized quote let one rambling top-voted review empty the whole
+    pool, which loses the entire source rather than one review. Skipping means a
+    short low-vote quote can outlive a long high-vote one — an acceptable trade
+    for never discarding a source over a single unlucky row.
+
+    Survivors keep their original order; the budget chooses *which* quotes, not
+    how they are presented. A quote is never truncated to fit — a clipped quote
+    is no longer verbatim evidence, and grounding depends on it being exact.
+
+    Applied after `_build_quote_pool` so duplicates and textless rows cannot
+    consume budget a real quote would otherwise get.
+    """
+    overhead = (
+        _estimate_tokens(_SYSTEM_PROMPT)
+        + _estimate_tokens(_build_user_message([], metadata))
+    )
+    remaining = PER_SOURCE_PROMPT_TOKEN_BUDGET - overhead
+    ranked = sorted(range(len(quotes)), key=lambda i: (-quotes[i].like_count, i))
+    keep: set[int] = set()
+    for i in ranked:
+        cost = _estimate_tokens(_quote_line(quotes[i])) + 1  # +1 for the newline
+        if cost > remaining:
+            continue
+        keep.add(i)
+        remaining -= cost
+    return [q for i, q in enumerate(quotes) if i in keep]
+
+
 def _build_user_message(
     quotes: list[Quote], metadata: SourceMetadata
 ) -> str:
     title_block = f"title: {metadata.title}\n" if metadata.title else ""
-    quote_lines = "\n".join(
-        f'  {q.quote_id} (likes={q.like_count}): "{q.text_redacted}"' for q in quotes
-    )
+    quote_lines = "\n".join(_quote_line(q) for q in quotes)
     return (
         f"source: {metadata.source}\n"
         f"source_id: {metadata.source_id}\n"
@@ -307,23 +381,32 @@ def extract_per_source(
             App Store `{vote_count, content|Content, ...}`). The function does
             not assume any upstream cleaning beyond what the ingestion clients
             produce.
-        source_metadata: Identifies the source for grounding + selects the
-            engagement threshold via PRD §7.5 category.
+        source_metadata: Identifies the source for quote grounding.
 
     Returns:
         ``(pain_items, quotes)`` where every `PainItem.quote_ids[i]` is a
-        member of `{q.quote_id for q in quotes}`. Returns `([], [])` when no
-        comment clears the engagement threshold.
+        member of `{q.quote_id for q in quotes}`. `quotes` is the pool the LLM
+        actually saw, so it reflects the prompt token budget. Returns `([], [])`
+        when no comment clears the source's engagement floor with usable text.
     """
     log = _SourceTrace(source_metadata)
     try:
         log.debug("source: %s", source_metadata.source)
         log.debug("comments: %r", comments)
-        filtered = _filter_by_engagement(
-            comments, source_metadata.source, source_metadata.category
+        filtered = _filter_by_engagement(comments, source_metadata.source)
+        log.debug(
+            "engagement floor %s: %d/%d comments kept",
+            MIN_ENGAGEMENT_VOTES.get(source_metadata.source, "none"),
+            len(filtered), len(comments),
         )
-        log.debug("filtered: %r", filtered)
-        quote_pool = _build_quote_pool(filtered, source_metadata)
+        built = _build_quote_pool(filtered, source_metadata)
+        quote_pool = _fit_quotes_to_budget(built, source_metadata)
+        if len(quote_pool) < len(built):
+            log.info(
+                "quote pool trimmed to %d-token budget: %d/%d quotes kept "
+                "(lowest-vote dropped first)",
+                PER_SOURCE_PROMPT_TOKEN_BUDGET, len(quote_pool), len(built),
+            )
         if not quote_pool:
             return ([], [])
 

@@ -77,7 +77,6 @@ class SourceMetadata(BaseModel):
     """
     source: SourceLiteral
     source_id: str = Field(min_length=1)
-    category: str = Field(min_length=1)
     title: Optional[str] = None
 
 
@@ -116,7 +115,6 @@ class PartialSources(BaseModel):
 
 
 class PreflightResult(BaseModel):
-    category: str
     candidates: List[Competitor]
 
     @computed_field  # type: ignore[prop-decorator]
@@ -161,7 +159,6 @@ class RunStateResponse(BaseModel):
     status: RunStatus
     created_at: datetime
     updated_at: datetime
-    category: Optional[str] = None
     competitors: List[Competitor] = Field(default_factory=list)
     quotes: Dict[str, Quote] = Field(default_factory=dict)
     gaps: List[GapItem] = Field(default_factory=list)

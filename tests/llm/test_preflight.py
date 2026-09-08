@@ -20,7 +20,6 @@ def test_generate_queries_routes_through_resolver(mocker):
     client = _stub_openai(mocker, {
         "appstore": ["notes app", "markdown notes"],
         "youtube":  ["best notes app review", "obsidian vs notion"],
-        "category": "note-taking",
     })
 
     result = preflight.generate_queries("note-taking app with better offline sync")
@@ -28,7 +27,7 @@ def test_generate_queries_routes_through_resolver(mocker):
     # generate_queries returns a validated GenerateQueriesResult (§7.1), not a
     # raw dict — attribute access, and a malformed payload would have raised here.
     assert isinstance(result, preflight.GenerateQueriesResult)
-    assert result.category == "note-taking"
+    assert result.appstore == ["notes app", "markdown notes"]
 
     kwargs = client.chat.completions.create.call_args.kwargs
     assert kwargs["model"] == "gpt-4o"  # spec §9: v1 routes every stage to gpt-4o
@@ -39,18 +38,21 @@ def test_generate_queries_routes_through_resolver(mocker):
     # made before any source was fetched, and the approve-time gate has keyed off
     # the observed candidate count since issue #69. Nothing may ask for it again.
     assert "signal" not in system_msg.lower()
+    # The category guess was removed for the same reason: an unconstrained,
+    # free-form label the LLM invented from the idea string, displayed to the
+    # user but never checked and never read by any downstream stage.
+    assert "category" not in system_msg.lower()
 
 
 def test_generate_queries_raises_on_malformed_payload(mocker):
-    """A malformed payload (empty category) raises ValidationError out of
-    generate_queries (§7.1) — upstream maps it to a clean internal_error (§7.2)."""
+    """A malformed payload raises ValidationError out of generate_queries
+    (§7.1) — upstream maps it to a clean internal_error (§7.2)."""
     import pytest
     from pydantic import ValidationError
 
     _stub_openai(mocker, {
-        "appstore": ["notes app"],
+        "appstore": "notes app",  # a bare string, not a list of queries
         "youtube": ["best notes app review"],
-        "category": "",  # violates min_length=1
     })
 
     with pytest.raises(ValidationError):
@@ -113,32 +115,31 @@ class TestGenerateQueriesResult:
         base = {
             "appstore": ["notes app", "markdown notes"],
             "youtube": ["best notes app review"],
-            "category": "note-taking",
         }
         return {**base, **overrides}
 
     def test_accepts_well_formed_payload(self):
         result = preflight.GenerateQueriesResult.model_validate(self._payload())
-        assert result.category == "note-taking"
         assert result.appstore == ["notes app", "markdown notes"]
+        assert result.youtube == ["best notes app review"]
 
     def test_query_lists_default_to_empty(self):
-        result = preflight.GenerateQueriesResult.model_validate({"category": "c"})
+        result = preflight.GenerateQueriesResult.model_validate({})
         assert result.appstore == []
         assert result.youtube == []
 
-    def test_rejects_empty_category(self):
+    def test_rejects_non_list_queries(self):
         import pytest
         from pydantic import ValidationError
 
         with pytest.raises(ValidationError):
-            preflight.GenerateQueriesResult.model_validate(self._payload(category=""))
+            preflight.GenerateQueriesResult.model_validate(
+                self._payload(appstore="notes app")
+            )
 
-    def test_rejects_missing_category(self):
-        import pytest
-        from pydantic import ValidationError
-
-        payload = self._payload()
-        del payload["category"]
-        with pytest.raises(ValidationError):
-            preflight.GenerateQueriesResult.model_validate(payload)
+    def test_carries_no_category(self):
+        """The category guess was dropped: the LLM invented a free-form label
+        from the idea string, the UI showed it as fact, and nothing downstream
+        ever read it (the pipeline keys off source, never category)."""
+        result = preflight.GenerateQueriesResult.model_validate(self._payload())
+        assert "category" not in result.model_dump()

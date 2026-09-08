@@ -84,7 +84,14 @@ if not any(isinstance(h, logging.FileHandler) for h in logger.handlers):
     logger.setLevel(logging.DEBUG)
 
 # Spec §8: cap concurrent OpenAI calls while all sources fan out in parallel.
-_OPENAI_CONCURRENCY = 5
+#
+# Sized against the org's 30k TPM limit rather than throughput. Each
+# per_source_extract request charges its input (bounded by
+# PER_SOURCE_PROMPT_TOKEN_BUDGET) plus the max_tokens it reserves, whether or
+# not the model emits them — ~10k worst case, so 3 in flight sits at the 30k
+# line. At 5 a run burst 50k and every App Store source died on
+# `rate_limit_exceeded` (2026-09-08).
+_OPENAI_CONCURRENCY = 3
 
 # In-memory job registry (spec §4). Lost on restart by design — the restart →
 # failed transition happens on read (idea_run_service). Keyed by run_id; the
@@ -184,7 +191,6 @@ def approve(
         run_pipeline,
         run_id=run_id,
         idea=row["idea"],
-        category=row.get("category") or "other",
         competitors=request.competitors,
     )
 
@@ -234,7 +240,6 @@ def _redact_quote(quote: Quote) -> Quote:
 
 async def _process_source(
     competitor: Competitor,
-    category: str,
     semaphore: asyncio.Semaphore,
 ) -> tuple[list[PainItem], list[Quote]]:
     """Ingest → extract (idea-blinded) → redact for one source.
@@ -252,7 +257,6 @@ async def _process_source(
     metadata = SourceMetadata(
         source=competitor.source,
         source_id=competitor.identifier,
-        category=category,
         title=competitor.name,
     )
     async with semaphore:
@@ -293,7 +297,6 @@ def _backoff_delay(attempt: int) -> float:
 
 async def _process_source_resilient(
     competitor: Competitor,
-    category: str,
     semaphore: asyncio.Semaphore,
 ) -> _SourceSuccess | _SourceFailure:
     """Run `_process_source` with retry-once-with-backoff, never raising.
@@ -307,9 +310,7 @@ async def _process_source_resilient(
     last_exc: Exception | None = None
     for attempt in range(SOURCE_RETRY_ATTEMPTS):
         try:
-            pain_items, quotes = await _process_source(
-                competitor, category, semaphore
-            )
+            pain_items, quotes = await _process_source(competitor, semaphore)
             return _SourceSuccess(
                 competitor=competitor,
                 pain_items=pain_items,
@@ -351,7 +352,6 @@ def _gap_rows(run_id: str, gaps: list[GapItem]) -> list[dict]:
 async def run_pipeline(
     run_id: str,
     idea: str,
-    category: str,
     competitors: list[Competitor],
 ) -> None:
     """Background task: fan out, synthesise, persist. Sets terminal status last."""
@@ -361,7 +361,7 @@ async def run_pipeline(
         # fan-out never cancels siblings — no `return_exceptions` needed because
         # `_process_source_resilient` is contractually non-raising (slice 2 §5.1).
         outcomes = await asyncio.gather(
-            *(_process_source_resilient(c, category, semaphore) for c in competitors)
+            *(_process_source_resilient(c, semaphore) for c in competitors)
         )
 
         succeeded = [o for o in outcomes if isinstance(o, _SourceSuccess)]

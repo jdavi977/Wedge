@@ -3,10 +3,10 @@
 Spec: planning/specs/v2-slice-1-end-to-end_spec.md §7.
 
 Pipeline:
-    generate_queries(idea)           # LLM call: queries + category
+    generate_queries(idea)           # LLM call: search queries
     → iTunes Search + YouTube search.list (one call per query, deduped, cap 30 each)
     → rank_candidates(idea, apps, videos)   # LLM call: top 5 each
-    → PreflightResult(category, candidates)
+    → PreflightResult(candidates)
 
 Both LLM calls route through `app.llm.router.resolve` (PRD §10.1).
 """
@@ -101,7 +101,4 @@ def run(idea: str) -> PreflightResult:
         idea, len(raw_apps), len(raw_videos), len(candidates),
     )
 
-    return PreflightResult(
-        category=queries.category,
-        candidates=candidates,
-    )
+    return PreflightResult(candidates=candidates)

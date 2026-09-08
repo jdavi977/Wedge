@@ -1,4 +1,4 @@
-APP_REVIEW_PAGES = 10
+APP_REVIEW_PAGES = 2
 YOUTUBE_COMMENTS_AMOUNT = 100
 
 # Partial-completion threshold (slice 2 §5.1, US-S3, issue #60). A run survives
@@ -40,28 +40,45 @@ MODEL_ROUTING = {
 # poll cadence (spec §9 New Run 429 handling).
 BUSY_RETRY_AFTER_SECONDS = 60
 
-# Per-category engagement thresholds (PRD §7.5, spec §7 + §8). Consumed by the
-# per-source extractor before the LLM call — a comment must clear its source's
-# threshold for the run's category to enter the quote pool. Unknown categories
-# fall back to "other". Per-run tuning is a v1.1 candidate (PRD §15).
-ENGAGEMENT_FILTERS = {
-    "consumer-app": {"youtube": 10, "appstore": 6},
-    "mobile-game":  {"youtube": 10, "appstore": 4},
-    "creator-tool": {"youtube": 10, "appstore": 3},
-    "productivity": {"youtube": 10, "appstore": 6},
-    "b2b-saas":     {"youtube": 10, "appstore": 2},
-    "devtools":     {"youtube": 10, "appstore": 2},
-    "enterprise":   {"youtube": 10, "appstore": 2},
-    "other":        {"youtube": 10, "appstore": 6},
+# Minimum engagement for a comment to enter the quote pool (per_source_extract),
+# keyed by source. A source listed here has its floor applied; a source *absent*
+# from the table is not filtered at all — opting a source in is adding its key.
+#
+# youtube: most comments sit at 0 likes, so a floor of 1 cuts a large share of
+#   unvouched noise while keeping anything a single other person endorsed.
+# appstore: deliberately unlisted. Few people vote on App Store reviews at all,
+#   so 0 helpful votes is the norm even for substantive reviews — a floor there
+#   would drop real complaints for lack of voters rather than lack of merit.
+#
+# Keyed by source, never by category: the per-category table this replaced keyed
+# off an unconstrained LLM category guess, so a paraphrase ("SaaS" for
+# "b2b-saas") silently fell back to a stricter row and cut real complaints.
+# `source` is a SourceLiteral the pipeline sets itself, so no LLM output can
+# move a floor.
+MIN_ENGAGEMENT_VOTES: dict[str, int] = {
+    "youtube": 1,
 }
 
+# Prompt-size budget for one per_source_extract call, in estimated input tokens.
+#
+# Replaces an earlier per-source *quote count* cap. Counting rows cannot bound a
+# prompt: App Store review bodies vary from one line to several paragraphs, so
+# 100 reviews was 31k tokens on a run against Insight Timer (2026-09-08) and the
+# whole request was rejected — `Request too large for gpt-4o ... Limit 30000`.
+# Tokens are the unit the API actually rejects on, so tokens are the unit we cap.
+#
+# Applies to every source, unlike MIN_ENGAGEMENT_VOTES: the engagement floor is
+# a judgement about evidence quality (opt in per source), while this is a hard
+# API constraint that no source is exempt from.
+#
+# 6000 input + the stage's 4000 max_tokens leaves a single request at ~10k
+# against a 30k TPM limit — room for the aggregate cost of concurrent sources
+# without any one request being individually unservable.
+PER_SOURCE_PROMPT_TOKEN_BUDGET = 6000
 
-def engagement_threshold(source: str, category: str) -> int:
-    """Return min likes / vote_count for *source* under *category*.
-
-    Falls back to the ``other`` row when the category isn't in the table — the
-    pre-flight classifier may emit free-form categories, and a missing entry
-    should not crash the pipeline.
-    """
-    bucket = ENGAGEMENT_FILTERS.get(category, ENGAGEMENT_FILTERS["other"])
-    return bucket[source]
+# Characters per token for prompt-size estimation. The usual English heuristic
+# is ~4; we use a lower divisor so the estimate runs *high*, because the cost of
+# underestimating is a hard 429 that fails the source while overestimating only
+# trims a few quotes. Deliberately dependency-free — an exact count would mean
+# adding tiktoken to carry a tokenizer for what is a safety margin, not a metric.
+TOKEN_ESTIMATE_CHARS_PER_TOKEN = 3.5

@@ -4,7 +4,7 @@ Spec: planning/specs/v2-slice-1-end-to-end_spec.md §7 / PRD §10.1.
 
 Two stages, both routed through `app.llm.router.resolve`:
 - `generate_queries(idea)`  — `preflight_classify`: 2-3 App Store + 2-3 YouTube
-  search queries, plus a category guess.
+  search queries.
 - `rank_candidates(idea, apps, videos)` — `preflight_rank`: pick the top 5 apps
   and top 5 videos a builder should study.
 
@@ -36,7 +36,6 @@ class GenerateQueriesResult(BaseModel):
 
     appstore: list[str] = Field(default_factory=list)
     youtube: list[str] = Field(default_factory=list)
-    category: str = Field(min_length=1)
 
 
 def generate_queries(idea: str) -> GenerateQueriesResult:

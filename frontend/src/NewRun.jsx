@@ -27,7 +27,6 @@ import {
   SourceIcon,
 } from "./components/atoms";
 import { rememberRunId } from "./runStorage";
-import { categoryLabel } from "./format";
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 
@@ -316,12 +315,9 @@ function PreflightReview({ runIdea, preflight, competitors, setCompetitors, ackn
         <h1 className="tie-hero-title" style={{ fontSize: "2rem", marginBottom: ".5rem" }}>
           {noSources ? "No public sources found." : "Here’s what we’ll read."}
         </h1>
-        <div style={{ display: "flex", alignItems: "center", gap: ".6rem", flexWrap: "wrap" }}>
-          <p style={{ color: "var(--tie-fg-3)", fontSize: ".95rem", margin: 0 }}>
-            Idea: <span style={{ color: "var(--tie-fg-1)", fontWeight: 500 }}>“{runIdea}”</span>
-          </p>
-          {preflight.category && <Pill muted>{categoryLabel(preflight.category)}</Pill>}
-        </div>
+        <p style={{ color: "var(--tie-fg-3)", fontSize: ".95rem", margin: 0 }}>
+          Idea: <span style={{ color: "var(--tie-fg-1)", fontWeight: 500 }}>“{runIdea}”</span>
+        </p>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>

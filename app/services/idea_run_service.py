@@ -54,7 +54,6 @@ def create_run(request: RunCreate) -> RunCreateResponse:
 
     update_idea_run_preflight(
         run_id=run_id,
-        category=preflight.category,
         candidates=[c.model_dump() for c in preflight.candidates],
     )
 
@@ -126,7 +125,6 @@ def _row_to_state(row: dict) -> RunStateResponse:
         status=row["status"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
-        category=row.get("category"),
         competitors=row.get("competitors_json") or [],
         quotes=row.get("quotes_json") or {},
         gaps=gaps,
