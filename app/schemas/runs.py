@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field, computed_field
 from app.config.constants import LOW_SIGNAL_CANDIDATE_THRESHOLD
 
 SourceLiteral = Literal["youtube", "appstore"]
-SignalStrength = Literal["high", "medium", "low"]
 # The whole run lifecycle. The admin-hidden state behind the old
 # POST /runs/:id/report left with that surface in the scope-down (issue #89),
 # so `done` and `failed` are the only terminal states.
@@ -118,8 +117,6 @@ class PartialSources(BaseModel):
 
 class PreflightResult(BaseModel):
     category: str
-    signal_strength: SignalStrength
-    signal_reasoning: str
     candidates: List[Competitor]
 
     @computed_field  # type: ignore[prop-decorator]
@@ -165,8 +162,6 @@ class RunStateResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     category: Optional[str] = None
-    signal_strength: Optional[SignalStrength] = None
-    signal_reasoning: Optional[str] = None
     competitors: List[Competitor] = Field(default_factory=list)
     quotes: Dict[str, Quote] = Field(default_factory=dict)
     gaps: List[GapItem] = Field(default_factory=list)

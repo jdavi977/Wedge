@@ -4,9 +4,10 @@
  * every 5s while the run is non-terminal (pending / running / preflight_ready)
  * and stops once `done` or `failed`. Three render states:
  *   - running  → per-source progress shell (prototype pages-running.jsx)
- *   - done     → editorial report: signal, coverage, methodology, ranked gaps
- *                with verbatim quotes inline (prototype pages-result.jsx,
- *                "editorial" variant)
+ *   - done     → editorial report: coverage, then ranked gaps as scannable
+ *                claim cards (title, spread, citations, surfaced-in) with the
+ *                verbatim quotes behind a per-gap disclosure
+ *                (prototype pages-result.jsx, "editorial" variant)
  *   - failed   → failure_reason surfaced (never a silent blank)
  *
  * Page-level component owns all state and is the only thing that talks to the
@@ -32,13 +33,12 @@ import {
   ErrorBanner,
   ErrorStateCard,
   PartialSourcesBanner,
-  SignalBadge,
   SourceIcon,
   QuoteBlock,
   MetricCell,
   StepBadge,
 } from "./components/atoms";
-import { absoluteTime, categoryLabel } from "./format";
+import { absoluteTime, categoryLabel, sourceColor, sourceColorFromToken, sourceLabel } from "./format";
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 const POLL_MS = 5000; // spec open question #1 — confirmed 5s.
@@ -62,6 +62,9 @@ const FAILURE_COPY = {
       "An unexpected error stopped this run before it finished. This one’s on us — start a new run to try again.",
   },
 };
+
+// The platforms the colour key names, in the order the legend lists them.
+const LEGEND_SOURCES = ["appstore", "youtube"];
 
 // Non-terminal lifecycle states keep the poll alive; `done`/`failed` stop it.
 const POLLING_STATES = new Set(["pending", "preflight_ready", "running"]);
@@ -149,7 +152,7 @@ export default function RunResult() {
 
   if (run.status === "failed") return <FailedState run={run} onNewRun={onNewRun} />;
   if (run.status === "done") return <DoneState run={run} onNewRun={onNewRun} />;
-  return <RunningState run={run} runId={runId} error={error} />;
+  return <RunningState run={run} error={error} />;
 }
 
 // ── Page shell (loading / error / failed) ──────────────────────
@@ -170,15 +173,16 @@ function Shell({ eyebrow, title, sub, children }) {
 
 // ── Running ────────────────────────────────────────────────────
 /* The prototype animated each source through queued → ingesting → … → done.
- * The real pipeline tracks that stage in an in-memory job registry that
- * `GET /runs/:id` does not expose (app/services/run_pipeline_service.py), so
+ * The real pipeline tracks no per-stage progress — its in-memory job registry
+ * holds only running/done/failed (app/services/run_pipeline_service.py) — so
  * there is no honest per-source percentage to render. The layout is kept — the
  * source list, the synthesis card, the failure-policy note — but the motion is
  * indeterminate: a travelling bar and a live badge per source, no fake numbers.
- * Wiring real progress means adding a `stage` field to `RunStateResponse`.
+ * Wiring real progress means tracking a stage and exposing it on
+ * `RunStateResponse`.
  */
-function RunningState({ run, runId, error }) {
-  const competitors = run.competitors ?? [];
+function RunningState({ run, error }) {
+  const competitors = useMemo(() => run.competitors ?? [], [run.competitors]);
   const total = competitors.length;
 
   return (
@@ -191,10 +195,7 @@ function RunningState({ run, runId, error }) {
             : "Starting your run."}
         </h1>
         <p style={{ color: "var(--tie-fg-3)", margin: 0, fontSize: ".95rem" }}>
-          You can leave this tab — we’ll keep this URL for the result.
-          <span style={{ marginLeft: 10, color: "var(--tie-fg-2)", fontFamily: "var(--tie-font-mono)" }}>
-            /runs/{runId}
-          </span>
+          You can leave this tab — this URL holds the result.
         </p>
       </div>
 
@@ -254,7 +255,7 @@ function RunningState({ run, runId, error }) {
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem", position: "sticky", top: "5rem" }}>
           <SidePanel title="Synthesis" badge={<StepBadge tone="default">Pending</StepBadge>}>
             Once every source finishes, we pool their quotes and synthesise ranked gaps. Every gap
-            must cite at least two quote IDs from that pool — or it’s rejected.
+            must cite at least two of those quotes — or it’s rejected.
           </SidePanel>
           <SidePanel title="Source failure policy" muted>
             Each source retries once with backoff. If fewer than 70% succeed the run fails;
@@ -308,6 +309,7 @@ function IndeterminateBar({ label }) {
 }
 
 function SourceRow({ c, divider }) {
+  const hue = sourceColor(c.source);
   return (
     <div
       style={{
@@ -324,17 +326,14 @@ function SourceRow({ c, divider }) {
         <div
           style={{
             fontSize: ".95rem",
-            color: "var(--tie-fg-1)",
-            fontWeight: 500,
+            color: hue.ink,
+            fontWeight: 600,
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
           }}
         >
           {c.name}
-        </div>
-        <div style={{ fontSize: ".8rem", color: "var(--tie-fg-3)", marginTop: 2, fontFamily: "var(--tie-font-mono)" }}>
-          {c.identifier}
         </div>
       </div>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -398,8 +397,10 @@ function FailedState({ run, onNewRun }) {
 
 // ── Done — the editorial report ────────────────────────────────
 function DoneState({ run, onNewRun }) {
-  const gaps = run.gaps ?? [];
-  const quotes = run.quotes ?? {};
+  // Memoised because the `?? []` / `?? {}` defaults would otherwise be a fresh
+  // value each render and re-run every memo downstream of them.
+  const gaps = useMemo(() => run.gaps ?? [], [run.gaps]);
+  const quotes = useMemo(() => run.quotes ?? {}, [run.quotes]);
 
   // Quotes carry `source_id`, which the pipeline sets to the competitor's
   // `identifier` (run_pipeline_service.py). Resolving it here gives every quote
@@ -426,17 +427,12 @@ function DoneState({ run, onNewRun }) {
       <ResultHeader run={run} />
 
       <div style={{ display: "flex", flexDirection: "column", gap: "1.5rem" }}>
-        <SignalReadout signal={run.signal_strength} reasoning={run.signal_reasoning} />
         {run.partial_sources && <PartialSourcesBanner partial={run.partial_sources} />}
         <CoverageStrip run={run} />
         {run.coverage && <CoverageLine coverage={run.coverage} />}
-        <Methodology competitors={competitors} />
 
         <div style={{ marginTop: ".5rem" }}>
-          <SectionHeading
-            title="Findings"
-            subtitle="Ordered by the synthesiser. Every claim cites at least two quote IDs."
-          />
+          <SectionHeading title="Findings" subtitle={<SourceLegend />} />
         </div>
 
         {gaps.length === 0 ? (
@@ -484,63 +480,18 @@ function ResultHeader({ run }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: ".8rem", color: "var(--tie-fg-3)", flexWrap: "wrap" }}>
           <span style={{ fontWeight: 600, letterSpacing: ".05em", textTransform: "uppercase" }}>Run result</span>
           <span aria-hidden="true">·</span>
-          <code style={{ fontFamily: "var(--tie-font-mono)", color: "var(--tie-fg-2)" }}>/runs/{run.run_id}</code>
           {/* `RunStateResponse` has no completed_at; on a terminal run updated_at
               is the moment it finished. */}
-          <span aria-hidden="true">·</span>
           <span>{absoluteTime(run.updated_at)}</span>
         </div>
         <div style={{ display: "flex", gap: ".5rem", alignItems: "center" }}>
           {run.category && <Pill muted>{categoryLabel(run.category)}</Pill>}
-          <SignalBadge strength={run.signal_strength} />
         </div>
       </div>
       <h1 className="tie-hero-title" style={{ fontSize: "2.4rem", marginBottom: 0, textWrap: "balance" }}>
         “{run.idea}”
       </h1>
     </header>
-  );
-}
-
-function SignalReadout({ signal, reasoning }) {
-  const isLow = signal === "low";
-  return (
-    <section
-      style={{
-        padding: "1.4rem 1.5rem",
-        background: isLow ? "var(--tie-error-bg)" : "var(--tie-surface-soft)",
-        border: `1px solid ${isLow ? "var(--tie-error-border)" : "var(--tie-border-soft)"}`,
-        borderRadius: "var(--tie-radius-md)",
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: ".5rem", gap: 8 }}>
-        <span
-          style={{
-            fontSize: ".72rem",
-            letterSpacing: ".08em",
-            textTransform: "uppercase",
-            fontWeight: 600,
-            color: isLow ? "var(--tie-error-fg)" : "var(--tie-fg-3)",
-          }}
-        >
-          Signal &amp; framing
-        </span>
-        <SignalBadge strength={signal} />
-      </div>
-      {reasoning && (
-        <p
-          style={{
-            margin: 0,
-            fontSize: ".95rem",
-            color: isLow ? "var(--tie-error-fg)" : "var(--tie-fg-2)",
-            lineHeight: 1.6,
-            textWrap: "pretty",
-          }}
-        >
-          {reasoning}
-        </p>
-      )}
-    </section>
   );
 }
 
@@ -563,7 +514,10 @@ function CoverageStrip({ run }) {
       }}
     >
       <MetricCell label="Gaps surfaced" value={(run.gaps ?? []).length.toString()} />
-      <MetricCell label="Quotes retrieved" value={quotes_retrieved.toLocaleString()} />
+      <MetricCell
+        label="Quotes retrieved"
+        value={quotes_retrieved.toLocaleString()}
+      />
       <MetricCell
         label="Quotes cited"
         value={quotes_cited.toLocaleString()}
@@ -589,48 +543,6 @@ function CoverageLine({ coverage }) {
       <strong style={{ color: "var(--tie-fg-2)", fontWeight: 600 }}>{quotes_retrieved}</strong>{" "}
       retrieved quotes were cited ({pct}%).
     </p>
-  );
-}
-
-function Methodology({ competitors }) {
-  const apps = competitors.filter((c) => c.source === "appstore").length;
-  const vids = competitors.filter((c) => c.source === "youtube").length;
-  return (
-    <section
-      style={{
-        background: "var(--tie-surface)",
-        border: "1px solid var(--tie-border)",
-        borderRadius: "var(--tie-radius-md)",
-        padding: "1.25rem 1.4rem",
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-        gap: "1.5rem",
-      }}
-    >
-      <MethodCell
-        title="Sources"
-        body={`${apps} app${apps === 1 ? "" : "s"} + ${vids} video${vids === 1 ? "" : "s"}. Engagement-filtered before extraction.`}
-      />
-      <MethodCell
-        title="Quote-then-claim"
-        body="Every gap cites ≥2 quote IDs from the retrieval pool. No citations → rejected."
-      />
-      <MethodCell
-        title="Idea-blinded extraction"
-        body="The per-source pass never sees the idea text. Only synthesis sees both."
-      />
-    </section>
-  );
-}
-
-function MethodCell({ title, body }) {
-  return (
-    <div>
-      <div style={{ fontSize: ".72rem", letterSpacing: ".08em", textTransform: "uppercase", color: "var(--tie-fg-3)", fontWeight: 600, marginBottom: 4 }}>
-        {title}
-      </div>
-      <div style={{ fontSize: ".88rem", color: "var(--tie-fg-2)", lineHeight: 1.5 }}>{body}</div>
-    </div>
   );
 }
 
@@ -710,28 +622,77 @@ function GapArticle({ gap, index, quotes, sourceNames, competitorCount, nameFor 
         nameFor={nameFor}
       />
 
-      {/* Quotes sit inline under the claim, never behind a drill-down — the
-          grounding is the point (frontend/CONTEXT.md, PRD §7.6). */}
-      {cited.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem", paddingTop: ".25rem" }}>
-          {cited.map((q) => (
+      {/* Quotes sit behind a per-gap disclosure so the list scans as claims
+          first — spread, citations and the platforms are visible without
+          expanding, and the grounding is one click away. Collapsed by default;
+          each gap opens independently. */}
+      {cited.length > 0 && <QuoteDisclosure quotes={cited} sourceNames={sourceNames} gapId={gap.gap_id} />}
+    </article>
+  );
+}
+
+// The evidence drawer. Closed, it still names how much evidence is behind the
+// claim; open, it renders the same verbatim `QuoteBlock`s that used to sit
+// inline. Kept local to this page — a one-off, not a shared atom.
+function QuoteDisclosure({ quotes, sourceNames, gapId }) {
+  const [open, setOpen] = useState(false);
+  const panelId = `quotes-${gapId}`;
+  const count = quotes.length;
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls={panelId}
+        style={{
+          appearance: "none",
+          background: "transparent",
+          border: "none",
+          padding: 0,
+          cursor: "pointer",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: ".45rem",
+          font: "inherit",
+          fontSize: ".85rem",
+          fontWeight: 600,
+          color: "var(--tie-fg-2)",
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            display: "inline-block",
+            fontSize: ".7rem",
+            transform: open ? "rotate(90deg)" : "none",
+            transition: "transform .15s ease",
+          }}
+        >
+          ▶
+        </span>
+        {open ? "Hide quotes" : `Show ${count} quote${count === 1 ? "" : "s"}`}
+      </button>
+
+      {open && (
+        <div
+          id={panelId}
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "1.1rem",
+            marginTop: "1.1rem",
+            paddingTop: "1.1rem",
+            borderTop: "1px solid var(--tie-divider)",
+          }}
+        >
+          {quotes.map((q) => (
             <QuoteBlock key={q.quote_id} quote={q} sourceName={sourceNames[q.source_id]} />
           ))}
         </div>
       )}
-
-      <div
-        style={{
-          borderTop: "1px solid var(--tie-divider)",
-          paddingTop: "1rem",
-          fontSize: ".82rem",
-          color: "var(--tie-fg-3)",
-          fontFamily: "var(--tie-font-mono)",
-        }}
-      >
-        evidence: {cited.length} of {citationCount} cited quote{citationCount === 1 ? "" : "s"} resolved
-      </div>
-    </article>
+    </div>
   );
 }
 
@@ -749,22 +710,50 @@ function GapMetadata({ gap, citationCount, competitorCount, present, nameFor }) 
     >
       <MetaCell
         label="Spread"
-        value={competitorCount ? `${gap.spread} of ${competitorCount} competitors` : `${gap.spread} competitors`}
+        value={competitorCount ? `${gap.spread} of ${competitorCount}` : `${gap.spread}`}
       />
       {/* Citations are the strength signal now that severity/frequency are gone:
           2 citations is visibly weaker than 12 and the reader has to see which
           they're looking at (PRD §7.8). */}
-      <MetaCell label="Citations" value={`${citationCount} quote${citationCount === 1 ? "" : "s"}`} />
+      <MetaCell label="Citations" value={`${citationCount}`} />
       {present.length > 0 && (
         <MetaCellWrap label="Surfaced in">
           <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
             {present.map((token) => (
-              <Pill key={token}>{nameFor(token)}</Pill>
+              <Pill key={token} color={sourceColorFromToken(token)}>
+                {nameFor(token)}
+              </Pill>
             ))}
           </div>
         </MetaCellWrap>
       )}
     </div>
+  );
+}
+
+/* The colour key for everything below it: App Store blue, YouTube red. Stated
+ * once, on the Findings rule, rather than per gap — the source name is still
+ * spelled out on every quote, so this only names the hues (frontend/CONTEXT.md).
+ */
+function SourceLegend() {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+      {LEGEND_SOURCES.map((source) => {
+        const color = sourceColor(source);
+        return (
+          <span
+            key={source}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, color: color.ink, fontWeight: 600 }}
+          >
+            <span
+              aria-hidden="true"
+              style={{ width: 8, height: 8, borderRadius: "50%", background: color.mark, display: "inline-block" }}
+            />
+            {sourceLabel(source)}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 
@@ -806,10 +795,6 @@ function ResultFooter({ onNewRun }) {
         flexWrap: "wrap",
       }}
     >
-      <div style={{ fontSize: ".85rem", color: "var(--tie-fg-3)", maxWidth: "55ch", lineHeight: 1.55 }}>
-        This result is decision support, not a verdict. Take the strongest gap into five interviews
-        before committing build time.
-      </div>
       <SecondaryButton size="sm" onClick={onNewRun}>
         Run a new idea
       </SecondaryButton>

@@ -2,8 +2,8 @@
  *
  * One page, two phases driven by local state:
  *   1. Submit form: `idea` (required, the only field) → POST /runs.
- *   2. Pre-flight review (rendered inline once POST returns): signal-strength
- *      panel, low-signal acknowledgement gate, editable competitor list →
+ *   2. Pre-flight review (rendered inline once POST returns): low-signal
+ *      acknowledgement gate, editable competitor list →
  *      POST /runs/:id/approve → open the run's result page.
  *
  * Rebuilt on the v2.2 design (prototype pages-newrun.jsx + pages-preflight.jsx,
@@ -24,7 +24,6 @@ import {
   Spinner,
   ErrorBanner,
   ErrorStateCard,
-  SignalBadge,
   SourceIcon,
 } from "./components/atoms";
 import { rememberRunId } from "./runStorage";
@@ -148,8 +147,8 @@ export default function NewRun() {
 
   async function handleApprove() {
     const pf = preflight?.preflight;
-    // Low-signal ack triggers on the backend's count-derived `low_signal` flag,
-    // not the LLM `signal_strength` grade (slice 3 §6, issue #69).
+    // Low-signal ack triggers on the backend's count-derived `low_signal` flag
+    // (slice 3 §6, issue #69) — the only evidence axis the gate has.
     const isLow = pf?.low_signal === true;
     if (!preflight || competitors.length === 0 || (isLow && !acknowledged) || approving) return;
     setError("");
@@ -277,9 +276,9 @@ function PublicByUrlNote() {
       <span aria-hidden="true" style={{ fontSize: "1rem", lineHeight: 1.4 }}>ⓘ</span>
       <div>
         <strong style={{ color: "var(--tie-fg-1)" }}>Public by URL.</strong> Completed runs appear on
-        the public feed by their{" "}
-        <code style={{ fontFamily: "var(--tie-font-mono)", fontSize: ".85em" }}>run_id</code>. We
-        don&apos;t index them in search engines; raw review text is PII-stripped at persist time.
+        the public feed at their own
+        URL. We don&apos;t index them in search engines; raw review text is PII-stripped at persist
+        time.
       </div>
     </div>
   );
@@ -300,14 +299,13 @@ function Field({ label, hint, children, required }) {
 
 // ── Phase 2: pre-flight review ─────────────────────────────────
 function PreflightReview({ runIdea, preflight, competitors, setCompetitors, acknowledged, setAcknowledged, approving, error, onApprove, onBack }) {
-  // US-S1 (spec §9.3): pre-flight found zero public sources. The signal-strength
-  // analysis is meaningless with nothing to read, so swap the whole panel for a
+  // US-S1 (spec §9.3): pre-flight found zero public sources, so swap in a
   // "no public sources" explanation — the only path forward is to paste URLs.
   // `no_sources` reflects the original backend result and stays true even after
   // the user adds competitors, so the context line persists while they paste.
   const noSources = preflight.no_sources === true;
-  // Acknowledgement is driven by the count-derived `low_signal` flag (slice 3 §6,
-  // issue #69); `signal_strength` stays below only as displayed copy.
+  // Acknowledgement is driven by the count-derived `low_signal` flag (slice 3
+  // §6, issue #69).
   const isLow = !noSources && preflight.low_signal === true;
   const blocked = (isLow && !acknowledged) || competitors.length === 0 || approving;
 
@@ -335,17 +333,13 @@ function PreflightReview({ runIdea, preflight, competitors, setCompetitors, ackn
             body={
               <>
                 Pre-flight couldn’t surface any App Store apps or YouTube videos to mine for
-                complaints. {preflight.signal_reasoning ? <span>{preflight.signal_reasoning} </span> : null}
-                If you already know competitors worth reading, paste their App Store or YouTube URLs
-                below and we’ll run against those.
+                complaints. If you already know competitors worth reading, paste their App Store
+                or YouTube URLs below and we’ll run against those.
               </>
             }
           />
         ) : (
-          <>
-            <SignalPanel signal={preflight.signal_strength} reasoning={preflight.signal_reasoning} />
-            {isLow && <LowSignalAck acknowledged={acknowledged} setAcknowledged={setAcknowledged} />}
-          </>
+          isLow && <LowSignalAck acknowledged={acknowledged} setAcknowledged={setAcknowledged} />
         )}
 
         <CompetitorEditor competitors={competitors} setCompetitors={setCompetitors} />
@@ -380,28 +374,6 @@ function PreflightReview({ runIdea, preflight, competitors, setCompetitors, ackn
           </PrimaryButton>
         </div>
       </div>
-    </div>
-  );
-}
-
-function SignalPanel({ signal, reasoning }) {
-  const isLow = signal === "low";
-  return (
-    <div style={{
-      background: isLow ? "var(--tie-error-bg)" : "var(--tie-surface-soft)",
-      border: `1px solid ${isLow ? "var(--tie-error-border)" : "var(--tie-border-soft)"}`,
-      borderRadius: "var(--tie-radius-md)",
-      padding: "1.25rem 1.4rem",
-    }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: ".5rem", gap: 8 }}>
-        <span style={{ fontSize: ".72rem", letterSpacing: ".08em", textTransform: "uppercase", fontWeight: 600, color: isLow ? "var(--tie-error-fg)" : "var(--tie-fg-3)" }}>
-          Signal strength
-        </span>
-        <SignalBadge strength={signal} />
-      </div>
-      <p style={{ margin: 0, color: isLow ? "var(--tie-error-fg)" : "var(--tie-fg-2)", lineHeight: 1.55, fontSize: ".95rem", textWrap: "pretty" }}>
-        {reasoning}
-      </p>
     </div>
   );
 }
@@ -489,7 +461,7 @@ function CompetitorEditor({ competitors, setCompetitors }) {
 function CompetitorRow({ c, onRemove, divider }) {
   const [hover, setHover] = useState(false);
   // The backend Competitor model carries no raw search query, so provenance is
-  // the source it was surfaced from plus its identifier (issue #51 source query).
+  // just the source it was surfaced from (issue #51 source query).
   const provenance = c.manual
     ? "added manually"
     : `found via ${c.source === "youtube" ? "YouTube" : "App Store"} search`;
@@ -520,8 +492,6 @@ function CompetitorRow({ c, onRemove, divider }) {
         </a>
         <div style={{ fontSize: ".82rem", color: "var(--tie-fg-3)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 2 }}>
           <span style={{ fontStyle: "italic" }}>{provenance}</span>
-          <span aria-hidden="true">·</span>
-          <code style={{ fontFamily: "var(--tie-font-mono)", fontSize: ".75rem" }}>{c.identifier}</code>
         </div>
       </div>
       <button

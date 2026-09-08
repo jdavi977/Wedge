@@ -5,6 +5,7 @@
  * Runs — keep one-off UI in its page (frontend/CONTEXT.md).
  */
 import { useState } from "react";
+import { sourceColor, sourceLabel } from "../format";
 
 const primaryBase = {
   padding: ".85rem 1.35rem",
@@ -90,7 +91,10 @@ export function SecondaryButton({ children, onClick, size, style, disabled, type
   );
 }
 
-export function Pill({ children, muted, style }) {
+// `color` turns a pill into a source chip — tinted ground, coloured label and a
+// hairline in the platform's hue — so "surfaced in" names match the colour on
+// their quotes. Without it the pill keeps the neutral chrome look.
+export function Pill({ children, muted, color, style }) {
   return (
     <span
       style={{
@@ -98,8 +102,9 @@ export function Pill({ children, muted, style }) {
         alignItems: "center",
         padding: "5px 10px",
         borderRadius: "var(--tie-radius-pill)",
-        background: muted ? "var(--tie-pill-bg-muted)" : "var(--tie-pill-bg)",
-        color: muted ? "var(--tie-pill-fg-muted)" : "var(--tie-pill-fg)",
+        background: color ? color.tint : muted ? "var(--tie-pill-bg-muted)" : "var(--tie-pill-bg)",
+        color: color ? color.ink : muted ? "var(--tie-pill-fg-muted)" : "var(--tie-pill-fg)",
+        boxShadow: color ? `inset 0 0 0 1px ${color.mark}` : undefined,
         fontSize: "var(--tie-fs-micro)",
         fontWeight: "var(--tie-fw-semibold)",
         lineHeight: 1.2,
@@ -198,55 +203,6 @@ export function ErrorBanner({ title, children, icon = "⚠️" }) {
         {children && <div style={{ fontSize: ".95rem" }}>{children}</div>}
       </div>
     </div>
-  );
-}
-
-export function SignalDot({ strength, size = 8 }) {
-  const color =
-    strength === "high"   ? "#16a34a" :
-    strength === "medium" ? "#ca8a04" :
-    strength === "low"    ? "#b91c1c" : "#9ca3af";
-  return (
-    <span
-      aria-hidden="true"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: "50%",
-        background: color,
-        display: "inline-block",
-        flexShrink: 0,
-      }}
-    />
-  );
-}
-
-export function SignalBadge({ strength, style }) {
-  const label =
-    strength === "high"   ? "High signal" :
-    strength === "medium" ? "Medium signal" :
-    strength === "low"    ? "Low signal" : "Signal unknown";
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 8,
-        padding: "5px 12px 5px 10px",
-        borderRadius: "var(--tie-radius-pill)",
-        background: "var(--tie-surface)",
-        border: "1px solid var(--tie-border)",
-        color: "var(--tie-fg-1)",
-        fontSize: "var(--tie-fs-micro)",
-        fontWeight: "var(--tie-fw-semibold)",
-        lineHeight: 1.2,
-        whiteSpace: "nowrap",
-        ...style,
-      }}
-    >
-      <SignalDot strength={strength} />
-      {label}
-    </span>
   );
 }
 
@@ -417,14 +373,20 @@ export function StepBadge({ children, tone = "default" }) {
 // A verbatim, PII-redacted complaint set in serif, with its provenance beneath.
 // The quote is the product — it is never collapsed behind a drill-down
 // (frontend/CONTEXT.md, PRD §7.6). `sourceName` is the competitor the quote was
-// read from, resolved by the page from `quote.source_id`.
+// read from, resolved by the page from `quote.source_id`. The left rule and the
+// source name are painted by platform (App Store blue / YouTube red) so the mix
+// of evidence behind a gap is visible at a glance; the name is always spelled
+// out, so the colour is a scanning aid, never the only cue. The `quote_id` is
+// deliberately not rendered — it is an internal join key the reader can't act
+// on, and the gap's source-count chips carry the grounding instead.
 export function QuoteBlock({ quote, sourceName, compact, style }) {
+  const color = sourceColor(quote.source);
   return (
     <figure
       style={{
         margin: 0,
         padding: compact ? "0 0 0 .9rem" : "0 0 0 1.1rem",
-        borderLeft: `2px solid ${compact ? "var(--tie-border)" : "var(--tie-fg-1)"}`,
+        borderLeft: `${compact ? 2 : 3}px solid ${color.mark}`,
         ...style,
       }}
     >
@@ -453,8 +415,8 @@ export function QuoteBlock({ quote, sourceName, compact, style }) {
         }}
       >
         <SourceIcon source={quote.source} size={13} />
-        <span style={{ fontWeight: 500, color: "var(--tie-fg-2)" }}>
-          {sourceName || (quote.source === "youtube" ? "YouTube" : "App Store")}
+        <span style={{ fontWeight: 600, color: color.ink }}>
+          {sourceName || sourceLabel(quote.source)}
         </span>
         {quote.like_count > 0 && (
           <>
@@ -464,19 +426,6 @@ export function QuoteBlock({ quote, sourceName, compact, style }) {
             </span>
           </>
         )}
-        <span aria-hidden="true">·</span>
-        <code
-          style={{
-            fontFamily: "var(--tie-font-mono)",
-            fontSize: ".72rem",
-            background: "var(--tie-surface-muted)",
-            padding: "1px 6px",
-            borderRadius: 4,
-            color: "var(--tie-fg-3)",
-          }}
-        >
-          {quote.quote_id}
-        </code>
       </figcaption>
     </figure>
   );

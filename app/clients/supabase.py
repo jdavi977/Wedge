@@ -24,15 +24,11 @@ def insert_idea_run(idea: str) -> dict:
 def update_idea_run_preflight(
     run_id: str,
     category: str,
-    signal_strength: str,
-    signal_reasoning: str,
     candidates: list[dict],
 ) -> dict:
     response = supabase_client.table("idea_runs").update({
         "status": "preflight_ready",
         "category": category,
-        "signal_strength": signal_strength,
-        "signal_reasoning": signal_reasoning,
         "competitors_json": candidates,
     }).eq("id", run_id).execute()
     return response.data[0]

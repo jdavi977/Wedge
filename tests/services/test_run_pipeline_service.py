@@ -45,7 +45,6 @@ def _gap(gap_id="gap_001", evidence=("q01", "q02")):
 
 def _row(
     status_="preflight_ready",
-    signal_strength="high",
     candidate_count=5,
 ):
     """Build an `idea_runs` row. `candidate_count` is the pre-flight candidate
@@ -56,7 +55,6 @@ def _row(
         "idea": "note-taking app with better offline sync",
         "status": status_,
         "category": "productivity",
-        "signal_strength": signal_strength,
         "competitors_json": [
             _competitor(identifier=f"vid_{i}").model_dump()
             for i in range(candidate_count)
@@ -137,11 +135,11 @@ class TestApprove:
         assert result["status"] == "running"
 
     def test_at_threshold_proceeds_without_ack(self, mocker):
-        # >= threshold candidates approve freely regardless of the LLM grade.
+        # >= threshold candidates approve freely.
         mocker.patch.object(
             svc,
             "get_idea_run",
-            return_value=_row(signal_strength="low", candidate_count=4),
+            return_value=_row(candidate_count=4),
         )
         mocker.patch.object(svc, "update_idea_run_running")
         run_pipeline = mocker.patch.object(svc, "run_pipeline")

@@ -11,24 +11,13 @@ from __future__ import annotations
 PREFLIGHT_GENERATE_QUERIES_SYSTEM = """You help a builder de-risk a product idea by finding competitors.
 
 Given a product idea, produce App Store and YouTube search queries that will surface
-real competitor apps and discussion videos, and grade the idea's signal strength.
-
-Signal-strength rubric:
-- "high": established consumer category with many existing apps and discussion videos
-  (e.g. note-taking, habit tracking, meditation, podcast players).
-- "medium": category exists but a qualifier or audience is hard to search
-  (e.g. visual-style qualifiers like "2.5D", or niche audience modifiers).
-- "low": B2B/devtools/novel categories where the App Store + YouTube are unlikely
-  to return useful competitors (e.g. "Slack alternative for solo devs",
-  "tool for prompt engineers", brand-new categories with no incumbents).
+real competitor apps and discussion videos.
 
 Return JSON with this exact schema:
 {
   "appstore": [string, ...],   // 2-3 App Store search queries
   "youtube":  [string, ...],   // 2-3 YouTube search queries
-  "category": string,           // best-guess product category
-  "signal_strength": "high" | "medium" | "low",
-  "signal_reasoning": string    // 1-sentence justification
+  "category": string           // best-guess product category
 }
 """
 

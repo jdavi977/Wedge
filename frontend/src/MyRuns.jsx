@@ -94,9 +94,8 @@ export default function MyRuns() {
           Just yours.
         </h1>
         <p className="tie-hero-sub">
-          We don&apos;t have accounts — “My Runs” is a frontend filter of the public feed against
-          the <code style={{ fontFamily: "var(--tie-font-mono)", fontSize: ".9em" }}>run_id</code>s
-          saved in your browser. Clear your local storage and these disappear.
+          No accounts — this is the public feed, filtered to the runs saved in this browser.
+          Clear your local storage and they disappear.
         </p>
       </div>
 
@@ -193,7 +192,7 @@ function MyRunRow({ run, onOpen, divider }) {
         font: "inherit",
         color: "inherit",
         display: "grid",
-        gridTemplateColumns: "minmax(0,1fr) auto auto",
+        gridTemplateColumns: "minmax(0,1fr) auto",
         gap: "1.5rem",
         alignItems: "center",
         transition: "background .15s ease",
@@ -207,19 +206,6 @@ function MyRunRow({ run, onOpen, divider }) {
           {run.idea}
         </div>
       </div>
-      <code
-        style={{
-          fontFamily: "var(--tie-font-mono)",
-          color: "var(--tie-fg-3)",
-          fontSize: ".8rem",
-          background: "var(--tie-surface-muted)",
-          padding: "2px 8px",
-          borderRadius: 4,
-          whiteSpace: "nowrap",
-        }}
-      >
-        {run.run_id}
-      </code>
       <span
         aria-hidden="true"
         style={{ color: "var(--tie-fg-1)", opacity: hover ? 1 : 0.5, transition: "opacity .15s ease", fontSize: 18 }}

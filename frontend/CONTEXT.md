@@ -11,7 +11,7 @@ React 19 + Vite SPA, organised around the run lifecycle:
 - **Home** → public feed of recent completed runs (idea text, completed-at, link)
   + "Start a new run" CTA. Replaces old weekly-trending Home.
 - **New Run** → submit form (idea — the only field) → pre-flight loading →
-  **pre-flight review** (signal-strength panel + competitor list editor).
+  **pre-flight review** (competitor list editor + low-signal gate).
 - **Run Status / Result** → in-session live progress while `running`, full
   result when `done`. Reached by approving a run or opening one from the feed,
   and addressable at `/runs/:id` — paste the URL into a fresh tab and the
@@ -78,37 +78,57 @@ non-terminal (`pending` / `preflight_ready` / `running`) and stops on
   `/runs`; don't build SEO around run content.
 
 ## Pre-flight Review Rules (PRD §7.6)
-- **Signal-strength panel:** show `signal_strength` + `signal_reasoning`. If
-  `low`, prominent: primary CTA *"Continue anyway — I understand the signal will
-  be thin"*, secondary *"Cancel and refine"*. Acknowledgement gates `approve`
-  (sends `acknowledged_low_signal: true`).
+- **Low-signal gate:** when the backend's `low_signal` flag is true (1..3
+  candidates found — see `LOW_SIGNAL_CANDIDATE_THRESHOLD`), show the
+  acknowledgement: *"I understand the signal will be thin."* It gates `approve`
+  (sends `acknowledged_low_signal: true`). Read the flag; never re-implement the
+  threshold in the frontend. Zero candidates is the separate `no_sources` state.
+- Do **not** reintroduce a signal-strength panel. `signal_strength` /
+  `signal_reasoning` were an LLM grade of the *idea string*, produced before any
+  source was fetched and never revised once the pipeline had read them — so a
+  green "High signal" badge could sit directly above the low-signal
+  acknowledgement. Both fields are gone from the API; candidate count is the
+  only signal axis.
 - **Competitor list editor:** add / remove / paste URL. Each candidate shows its
   search-API source ("found via App Store search for X").
 
 ## Result / Gap Display Rules (PRD §7.6, §7.8)
-- **Signal-strength banner** at the top.
 - **`partial_sources` banner** if any sources failed, naming them.
-- **Ranked gap list** with **verbatim quotes prominent next to each claim** — not
-  hidden in a drill-down (reinforces "decision support, not verdict").
+- **Ranked gap list** of scannable claim cards: gap title, `spread`, citation
+  count and "Surfaced in" are always visible; the **verbatim quotes sit behind a
+  per-gap disclosure** ("Show N quotes"), collapsed by default. The earlier rule
+  put every quote inline — with ten gaps citing a dozen quotes each the page
+  became unscannable, so the claim list reads first and the grounding is one
+  click away. Quotes stay **verbatim** when opened — never paraphrased, never
+  summarised away — and the citation count on the closed card keeps the weight
+  of the evidence visible without expanding.
 - Per gap, show: `spread` (distinct competitors) and **citation count**
   (`len(evidence_quote_ids)`) — 2 citations is visibly weaker than 12 (§7.8).
+  No per-gap or per-run count *by platform*: the colour key below carries the
+  platform, and the counts were a second tally of the same evidence.
+- **Don't render internal ids.** `quote_id`, `run_id` and a competitor's
+  `identifier` are join keys a reader can't act on, and the run's id is already
+  in the address bar. Show the name, the count or the link instead.
 - Do **not** reintroduce a severity or frequency readout. Both were removed from
   `GapItem`: severity was unanchored LLM output, and frequency was the citation
   count under a second label (shown beside it as if independent).
 - **Coverage line:** render `coverage` as e.g. *"12 of 184 retrieved quotes were
   cited (6%)"*.
-- **Colour-coded sources:** each competitor gets a hue from `sourceColorMap`
-  (`src/format.js`), keyed by `identifier` — the same id a quote carries in
-  `source_id` — and assigned by position in the approved competitor list, so a
-  source keeps its colour for the life of the run regardless of gap order. It
-  paints the app/video name and left rule on every `QuoteBlock` and the
-  "Surfaced in" chips, and the Running page uses the same map so the hues are
-  familiar before the result loads. Use the three steps by job: `ink` for text
-  (AA 4.5:1 on white), `mark` for rules/dots, `tint` for chip backgrounds only.
-  Colour is always **redundant** — the source name is spelled out beside every
-  swatch — because only the first four slots clear the CVD and normal-vision
-  separation floors; sources past the eight-hue ramp take
-  `NEUTRAL_SOURCE_COLOR` rather than a generated hue. Do not cycle the ramp.
+- **Quotes are colour-coded by platform:** App Store blue, YouTube red, from
+  `sourceColor(source)` in `src/format.js` (`sourceColorFromToken` handles the
+  `"<source>:<identifier>"` tokens in `competitors_present`). It paints the left
+  rule and source name on every `QuoteBlock`, the "Surfaced in" chips, and the
+  Running page's source list. A small **colour key** (`SourceLegend`) sits on
+  the Findings rule and names the two hues once — not repeated per gap. Use the three steps by job: `ink` for text (AA
+  4.5:1 on white), `mark` for rules/dots, `tint` for chip backgrounds only. An
+  unrecognised source takes `NEUTRAL_SOURCE_COLOR` — never a borrowed hue.
+  Colour stays **redundant**: the source name is spelled out beside it. Colour
+  by *platform*, not per competitor — an eight-hue per-competitor ramp was
+  tried and cut, since only four hues clear the colourblind separation floors
+  and a run carries up to ten sources.
+- There is **no methodology strip** on the result page (the "Sources /
+  Quote-then-claim / Idea-blinded extraction" cells were removed). The report
+  runs coverage → findings; don't reintroduce a static explainer block.
 - The page ends at the gap list + a "Start another run" CTA. The thumbs-up
   control, direction prompt, and "Report this run" link were **removed** with
   the feedback + report surface in the scope-down (#89) — the Result page is

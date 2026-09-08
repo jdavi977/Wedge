@@ -33,8 +33,6 @@ def test_run_returns_preflight_result_with_youtube_and_appstore_candidates(mocke
             "appstore": ["notes app"],
             "youtube": ["best notes app review"],
             "category": "note-taking",
-            "signal_strength": "high",
-            "signal_reasoning": "established consumer category.",
         },
         apps_by_query={"notes app": [{
             "bundle_id": "md.obsidian", "name": "Obsidian", "genre": "Productivity",
@@ -61,7 +59,6 @@ def test_run_returns_preflight_result_with_youtube_and_appstore_candidates(mocke
 
     assert isinstance(result, PreflightResult)
     assert result.category == "note-taking"
-    assert result.signal_strength == "high"
     sources = {c.source for c in result.candidates}
     assert sources == {"appstore", "youtube"}
     appstore_c = next(c for c in result.candidates if c.source == "appstore")
@@ -89,8 +86,6 @@ def test_run_dedupes_raw_candidates_before_ranking(mocker):
             "appstore": ["q1", "q2"],
             "youtube": ["v1", "v2"],
             "category": "c",
-            "signal_strength": "high",
-            "signal_reasoning": "r",
         },
         apps_by_query={"q1": [duplicate_app], "q2": [duplicate_app]},
         videos_by_query={"v1": [duplicate_video], "v2": [duplicate_video]},
@@ -124,8 +119,7 @@ def test_run_caps_raw_candidates_at_thirty_per_source(mocker):
     _stub_pipeline(
         mocker,
         queries={
-            "appstore": ["q"], "youtube": ["q"],
-            "category": "c", "signal_strength": "low", "signal_reasoning": "r",
+            "appstore": ["q"], "youtube": ["q"], "category": "c",
         },
         apps_by_query={"q": many_apps},
         videos_by_query={"q": many_videos},
@@ -146,8 +140,7 @@ def test_run_drops_ranked_entries_missing_identifier_or_url(mocker):
     _stub_pipeline(
         mocker,
         queries={
-            "appstore": ["q"], "youtube": ["q"],
-            "category": "c", "signal_strength": "medium", "signal_reasoning": "r",
+            "appstore": ["q"], "youtube": ["q"], "category": "c",
         },
         apps_by_query={"q": []},
         videos_by_query={"q": []},

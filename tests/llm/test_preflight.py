@@ -21,27 +21,28 @@ def test_generate_queries_routes_through_resolver(mocker):
         "appstore": ["notes app", "markdown notes"],
         "youtube":  ["best notes app review", "obsidian vs notion"],
         "category": "note-taking",
-        "signal_strength": "high",
-        "signal_reasoning": "established consumer category.",
     })
 
     result = preflight.generate_queries("note-taking app with better offline sync")
 
     # generate_queries returns a validated GenerateQueriesResult (§7.1), not a
-    # raw dict — attribute access, and a malformed grade would have raised here.
+    # raw dict — attribute access, and a malformed payload would have raised here.
     assert isinstance(result, preflight.GenerateQueriesResult)
-    assert result.signal_strength == "high"
     assert result.category == "note-taking"
 
     kwargs = client.chat.completions.create.call_args.kwargs
     assert kwargs["model"] == "gpt-4o"  # spec §9: v1 routes every stage to gpt-4o
     assert kwargs["response_format"] == {"type": "json_object"}
     system_msg = kwargs["messages"][0]["content"]
-    assert "signal-strength rubric" in system_msg.lower()
+    assert "appstore" in system_msg.lower()
+    # The LLM signal-strength grade was removed: it was an unfalsifiable guess
+    # made before any source was fetched, and the approve-time gate has keyed off
+    # the observed candidate count since issue #69. Nothing may ask for it again.
+    assert "signal" not in system_msg.lower()
 
 
 def test_generate_queries_raises_on_malformed_payload(mocker):
-    """A malformed grade (unknown signal_strength) raises ValidationError out of
+    """A malformed payload (empty category) raises ValidationError out of
     generate_queries (§7.1) — upstream maps it to a clean internal_error (§7.2)."""
     import pytest
     from pydantic import ValidationError
@@ -49,9 +50,7 @@ def test_generate_queries_raises_on_malformed_payload(mocker):
     _stub_openai(mocker, {
         "appstore": ["notes app"],
         "youtube": ["best notes app review"],
-        "category": "note-taking",
-        "signal_strength": "strong",  # not in {high, medium, low}
-        "signal_reasoning": "established consumer category.",
+        "category": "",  # violates min_length=1
     })
 
     with pytest.raises(ValidationError):
@@ -115,32 +114,25 @@ class TestGenerateQueriesResult:
             "appstore": ["notes app", "markdown notes"],
             "youtube": ["best notes app review"],
             "category": "note-taking",
-            "signal_strength": "high",
-            "signal_reasoning": "established consumer category.",
         }
         return {**base, **overrides}
 
     def test_accepts_well_formed_payload(self):
         result = preflight.GenerateQueriesResult.model_validate(self._payload())
         assert result.category == "note-taking"
-        assert result.signal_strength == "high"
         assert result.appstore == ["notes app", "markdown notes"]
 
     def test_query_lists_default_to_empty(self):
-        result = preflight.GenerateQueriesResult.model_validate(
-            {"category": "c", "signal_strength": "low", "signal_reasoning": "r"}
-        )
+        result = preflight.GenerateQueriesResult.model_validate({"category": "c"})
         assert result.appstore == []
         assert result.youtube == []
 
-    def test_rejects_unknown_signal_strength(self):
+    def test_rejects_empty_category(self):
         import pytest
         from pydantic import ValidationError
 
         with pytest.raises(ValidationError):
-            preflight.GenerateQueriesResult.model_validate(
-                self._payload(signal_strength="strong")
-            )
+            preflight.GenerateQueriesResult.model_validate(self._payload(category=""))
 
     def test_rejects_missing_category(self):
         import pytest

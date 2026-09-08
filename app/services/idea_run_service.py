@@ -39,7 +39,7 @@ def create_run(request: RunCreate) -> RunCreateResponse:
 
     # The pre-flight call runs synchronously inside the request (spec §6). Without
     # this guard a pre-flight LLM/network failure — or the §7.1 ValidationError on
-    # a malformed grade — would strand the row at `pending` forever, leaving the
+    # a malformed payload — would strand the row at `pending` forever, leaving the
     # New Run page on a spinner that never resolves (slice 3 §7.2). On any failure
     # we transition the row to `failed` + `internal_error` and surface a clean 500.
     try:
@@ -55,14 +55,12 @@ def create_run(request: RunCreate) -> RunCreateResponse:
     update_idea_run_preflight(
         run_id=run_id,
         category=preflight.category,
-        signal_strength=preflight.signal_strength,
-        signal_reasoning=preflight.signal_reasoning,
         candidates=[c.model_dump() for c in preflight.candidates],
     )
 
     logger.info(
-        "run_created run_id=%s signal=%s candidates=%d",
-        run_id, preflight.signal_strength, len(preflight.candidates),
+        "run_created run_id=%s candidates=%d",
+        run_id, len(preflight.candidates),
     )
 
     return RunCreateResponse(
@@ -129,8 +127,6 @@ def _row_to_state(row: dict) -> RunStateResponse:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         category=row.get("category"),
-        signal_strength=row.get("signal_strength"),
-        signal_reasoning=row.get("signal_reasoning"),
         competitors=row.get("competitors_json") or [],
         quotes=row.get("quotes_json") or {},
         gaps=gaps,

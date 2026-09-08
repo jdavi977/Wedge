@@ -3,10 +3,10 @@
 Spec: planning/specs/v2-slice-1-end-to-end_spec.md §7.
 
 Pipeline:
-    generate_queries(idea)           # LLM call: queries + signal strength
+    generate_queries(idea)           # LLM call: queries + category
     → iTunes Search + YouTube search.list (one call per query, deduped, cap 30 each)
     → rank_candidates(idea, apps, videos)   # LLM call: top 5 each
-    → PreflightResult(category, signal_strength, signal_reasoning, candidates)
+    → PreflightResult(category, candidates)
 
 Both LLM calls route through `app.llm.router.resolve` (PRD §10.1).
 """
@@ -97,13 +97,11 @@ def run(idea: str) -> PreflightResult:
     candidates = _to_competitors(ranked)
 
     logger.info(
-        "preflight idea=%r signal=%s raw_apps=%d raw_videos=%d candidates=%d",
-        idea, queries.signal_strength, len(raw_apps), len(raw_videos), len(candidates),
+        "preflight idea=%r raw_apps=%d raw_videos=%d candidates=%d",
+        idea, len(raw_apps), len(raw_videos), len(candidates),
     )
 
     return PreflightResult(
         category=queries.category,
-        signal_strength=queries.signal_strength,
-        signal_reasoning=queries.signal_reasoning,
         candidates=candidates,
     )

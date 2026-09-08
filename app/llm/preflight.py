@@ -4,7 +4,7 @@ Spec: planning/specs/v2-slice-1-end-to-end_spec.md §7 / PRD §10.1.
 
 Two stages, both routed through `app.llm.router.resolve`:
 - `generate_queries(idea)`  — `preflight_classify`: 2-3 App Store + 2-3 YouTube
-  search queries, plus a category guess and signal-strength assessment.
+  search queries, plus a category guess.
 - `rank_candidates(idea, apps, videos)` — `preflight_rank`: pick the top 5 apps
   and top 5 videos a builder should study.
 
@@ -23,13 +23,12 @@ from app.config.promptTemplates import (
     PREFLIGHT_RANK_SYSTEM,
 )
 from app.llm.router import resolve
-from app.schemas.runs import SignalStrength
 
 
 class GenerateQueriesResult(BaseModel):
     """Validated shape of the `generate_queries` payload (slice 3 §7.1).
 
-    Wrapping the raw `json.loads` so a malformed grade raises `ValidationError`
+    Wrapping the raw `json.loads` so a malformed payload raises `ValidationError`
     (mapped to a clean `internal_error`) instead of a bare `KeyError` out of
     `preflight_service.run`. Defined in slice-3 sub-milestone 1; wired into the
     `generate_queries` return path in sub-milestone 3 (issue #68).
@@ -38,17 +37,15 @@ class GenerateQueriesResult(BaseModel):
     appstore: list[str] = Field(default_factory=list)
     youtube: list[str] = Field(default_factory=list)
     category: str = Field(min_length=1)
-    signal_strength: SignalStrength
-    signal_reasoning: str = Field(min_length=1)
 
 
 def generate_queries(idea: str) -> GenerateQueriesResult:
     """Return the validated ``GenerateQueriesResult`` for one idea.
 
     The LLM JSON is validated through ``GenerateQueriesResult`` (§7.1) so a
-    malformed grade raises ``ValidationError`` here — caught upstream and mapped
-    to a clean ``internal_error`` (§7.2) — instead of a bare ``KeyError`` leaking
-    out of ``preflight_service.run``.
+    malformed payload raises ``ValidationError`` here — caught upstream and
+    mapped to a clean ``internal_error`` (§7.2) — instead of a bare ``KeyError``
+    leaking out of ``preflight_service.run``.
     """
     cfg = resolve("preflight_classify")
     client = get_openai_client()

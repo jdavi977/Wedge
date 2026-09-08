@@ -134,20 +134,9 @@ class TestCoverage:
 
 
 class TestPreflightResult:
-    def test_signal_strength_constrained(self):
-        with pytest.raises(ValidationError):
-            PreflightResult(
-                category="notes",
-                signal_strength="strong",
-                signal_reasoning="r",
-                candidates=[_competitor()],
-            )
-
     def test_round_trip(self):
         pr = PreflightResult(
             category="notes",
-            signal_strength="high",
-            signal_reasoning="established consumer category",
             candidates=[_competitor()],
         )
         assert PreflightResult.model_validate(pr.model_dump()) == pr
@@ -156,8 +145,6 @@ class TestPreflightResult:
         # US-S1 signal (slice 2 §6): driven by candidate count, serialised out.
         pr = PreflightResult(
             category="notes",
-            signal_strength="high",
-            signal_reasoning="r",
             candidates=[_competitor()],
         )
         assert pr.no_sources is False
@@ -166,18 +153,14 @@ class TestPreflightResult:
     def test_no_sources_true_when_zero_candidates(self):
         pr = PreflightResult(
             category="notes",
-            signal_strength="low",
-            signal_reasoning="r",
             candidates=[],
         )
         assert pr.no_sources is True
         assert pr.model_dump()["no_sources"] is True
 
-    def _pr(self, n_candidates, signal_strength="high"):
+    def _pr(self, n_candidates):
         return PreflightResult(
             category="notes",
-            signal_strength=signal_strength,
-            signal_reasoning="r",
             candidates=[
                 _competitor(identifier=f"c{i}") for i in range(n_candidates)
             ],
@@ -190,8 +173,8 @@ class TestPreflightResult:
         assert pr.model_dump()["low_signal"] is True
 
     def test_low_signal_false_at_threshold(self):
-        # >= threshold (4) candidates proceed freely regardless of LLM grade.
-        pr = self._pr(4, signal_strength="low")
+        # >= threshold (4) candidates proceed freely.
+        pr = self._pr(4)
         assert pr.low_signal is False
         assert pr.model_dump()["low_signal"] is False
 
@@ -251,8 +234,6 @@ class TestRunStateResponse:
             created_at=datetime(2026, 5, 28, 12, 0, tzinfo=timezone.utc),
             updated_at=datetime(2026, 5, 28, 12, 30, tzinfo=timezone.utc),
             category="notes",
-            signal_strength="high",
-            signal_reasoning="established consumer category",
             competitors=[_competitor()],
             gaps=[_gap()],
             quotes={"q1": _quote("q1"), "q2": _quote("q2")},
@@ -270,8 +251,6 @@ class TestRunStateResponse:
             created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             category="c",
-            signal_strength="medium",
-            signal_reasoning="r",
             competitors=[_competitor()],
         )
         assert rs.gaps == []
@@ -289,11 +268,27 @@ class TestRunStateResponse:
             created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
             category="c",
-            signal_strength="medium",
-            signal_reasoning="r",
             competitors=[_competitor()],
             gaps=[_gap()],
             quotes={"q1": _quote("q1"), "q2": _quote("q2")},
             coverage=Coverage(quotes_retrieved=10, quotes_cited=2, citation_ratio=0.2),
         )
         assert "idea_match" not in rs.model_dump()
+
+    def test_carries_no_signal_grade(self):
+        """The LLM signal-strength grade was removed: it was guessed from the
+        idea string alone, before any source was fetched, and never revised once
+        the pipeline had actually read them. The low-signal gate keys off the
+        observed candidate count (`PreflightResult.low_signal`) instead."""
+        rs = RunStateResponse(
+            run_id="r",
+            idea="x",
+            status="done",
+            created_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 5, 28, tzinfo=timezone.utc),
+            category="c",
+            competitors=[_competitor()],
+        )
+        dumped = rs.model_dump()
+        assert "signal_strength" not in dumped
+        assert "signal_reasoning" not in dumped
