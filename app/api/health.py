@@ -19,7 +19,7 @@ router = APIRouter()
 @router.get("/")
 async def health() -> dict:
     return {
-        "service": "trend-insight-engine",
+        "service": "wedge",
         "status": "ok",
         "read_only": settings.DEMO_READ_ONLY,
     }

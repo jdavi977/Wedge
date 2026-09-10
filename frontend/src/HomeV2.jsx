@@ -132,9 +132,9 @@ function HomeHero({ onNewRun }) {
           its competitors can&apos;t hide.
         </h1>
         <p className="tie-hero-sub">
-          Trend Insight Engine reads public reviews and comments across the apps and videos your
-          idea would compete with, and returns a ranked list of unaddressed pain — every gap
-          anchored to verbatim quotes.
+          Wedge reads public reviews and comments across the apps and videos your idea would
+          compete with, and returns a ranked list of unaddressed pain — every gap anchored to
+          verbatim quotes.
         </p>
         <div style={{ display: "flex", gap: ".75rem", marginTop: "1.75rem", alignItems: "center" }}>
           <PrimaryButton size="lg" onClick={onNewRun}>

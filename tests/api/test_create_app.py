@@ -44,7 +44,7 @@ def test_root_returns_health_payload(client):
     response = client.get("/")
     assert response.status_code == 200
     assert response.json() == {
-        "service": "trend-insight-engine",
+        "service": "wedge",
         "status": "ok",
         "read_only": False,
     }

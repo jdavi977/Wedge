@@ -1,4 +1,4 @@
-# Trend Insight Engine
+# Wedge
 
 > [ONE-LINE HOOK — what it does, for whom, in plain language.]
 > <!-- e.g. "Enter a product idea and get the recurring, evidence-backed gaps
@@ -203,8 +203,38 @@ DEMO_READ_ONLY = False   # local only — don't commit this
 
 The committed value is what deploys, which is why the safe one is committed.
 
-The frontend doesn't hold its own copy of the switch; it reads the state from
-`GET /`, so the UI can never offer a run the API would refuse.
+Flipping the flag is a *local* move, and it depends on having the full
+dependency set. The public deploy installs
+[`requirements-deploy.txt`](requirements-deploy.txt) — a subset that drops the
+spaCy stack (`spacy`, `thinc`, `blis`, `numpy`, `en_core_web_sm`, ~250MB) to fit
+a free-tier build. Nothing on the read-only path touches it: `import spacy` is
+lazy inside `_nlp()` ([`app/preprocessing/redact.py`](app/preprocessing/redact.py)),
+and `redact()` is only reached from the pipeline, which the 403 gate blocks.
+
+**So a read-only image cannot run the pipeline even if you flip the flag on it** —
+`redact()` raises `ModuleNotFoundError: No module named 'spacy'` at the persist
+boundary. That is deliberate: the demo box has no way to spend the author's keys,
+by dependency as well as by flag. Local development installs
+`requirements.txt`, which has the whole stack.
+
+The flag also decides which secrets the instance must hold. `OPENAI_KEY` and
+`YOUTUBE_API` are resolved by their clients at first use, not at import, so a
+read-only instance boots with neither one set — that is how the public deploy
+carries no spending credential at all rather than a placeholder. Flip the flag
+to `False` and `create_app()` requires both at startup, so a missing or typo'd
+key fails immediately instead of halfway through a pre-flight.
+
+The frontend reads that state from `GET /` and OR-s it with its own build-time
+`VITE_READ_ONLY` (see [`frontend/.env.example`](frontend/.env.example)). The
+build flag is what lets the site header and the home hero render the right call
+to action on first paint instead of flashing a button that will never work; the
+backend flag is what actually decides, so the UI can never offer a run the API
+would refuse — and a deploy that forgets `VITE_READ_ONLY` still gates the submit
+once the health check answers.
+
+Read-only doesn't hide the run flow. New Run keeps its form and pre-flight
+review on screen behind a note explaining why the pipeline is off, because the
+review step is part of what the project is showing.
 
 ---
 

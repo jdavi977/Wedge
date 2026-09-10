@@ -23,7 +23,7 @@ export default function SiteHeader() {
     <header className="tie-header">
       <NavLink to="/" className="tie-brand">
         <LogoMark size={9} />
-        <span>Trend Insight Engine</span>
+        <span>Wedge</span>
       </NavLink>
 
       <nav className="tie-nav" aria-label="Primary">

@@ -15,7 +15,7 @@ export default function SiteFooter() {
       <div className="tie-footer-blurb">
         <div style={{ display: "flex", alignItems: "center", gap: ".6rem", color: "var(--tie-fg-1)", fontWeight: 600, fontSize: "1rem" }}>
           <LogoMark />
-          <span>Trend Insight Engine</span>
+          <span>Wedge</span>
         </div>
         <div style={{ fontSize: ".88rem", color: "var(--tie-fg-3)", lineHeight: 1.55, textWrap: "pretty" }}>
           A first pass on public complaint surfaces for an idea. Decision support — not a verdict.
