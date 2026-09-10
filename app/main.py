@@ -5,6 +5,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import errors, health, runs
+from app.config import settings
+from app.config.secrets import SPENDING_KEY_NAMES, keyChecker
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
@@ -15,26 +17,27 @@ logging.basicConfig(
 
 logger = logging.getLogger("api")
 
-# Browser origins allowed to call this API, comma-separated. Env-driven so a
-# deploy can name its frontend host (the Vercel domain) without a code change;
-# the default is the Vite dev server, so local dev needs no env set at all.
 DEFAULT_ALLOWED_ORIGINS = "http://localhost:5173"
 
 
 def _allowed_origins() -> list[str]:
-    """Parse ALLOWED_ORIGINS, falling back to the dev default.
-
-    Called from `create_app()` rather than at import time so `load_dotenv()` in
-    `app.config.secrets` has already run. An env var that parses to nothing
-    (unset, blank, or all commas) falls back to the default: a silently empty
-    allowlist would block every browser request with no visible cause.
-    """
     raw = os.getenv("ALLOWED_ORIGINS", "")
     origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
     return origins or [DEFAULT_ALLOWED_ORIGINS]
 
 
+def _require_spending_keys() -> None:
+    """Fail at boot when a pipeline-running instance has no API keys.
+    """
+    if settings.DEMO_READ_ONLY:
+        return
+    for name in SPENDING_KEY_NAMES:
+        keyChecker(name)
+
+
 def create_app() -> FastAPI:
+    _require_spending_keys()
+
     app = FastAPI()
 
     app.add_middleware(
@@ -43,16 +46,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        # `Retry-After` / `X-RateLimit-Reason` are non-safelisted response headers;
-        # the browser hides them from JS unless explicitly exposed. The New Run
-        # page reads them to render distinct, friendly 429 messages with a
-        # retry-after hint (spec §9.3, issue #64). Without this the body still
-        # carries a friendly detail, but the precise reason/timer is unreadable.
         expose_headers=["Retry-After", "X-RateLimit-Reason"],
     )
 
-    # Spec §6 / §10: keep run pages out of search indexes. Middleware (not a
-    # per-route header) so /runs/:id and /runs/:id/approve inherit it.
     @app.middleware("http")
     async def add_x_robots_tag(request: Request, call_next):
         response = await call_next(request)

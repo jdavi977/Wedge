@@ -136,5 +136,38 @@ def test_cors_still_exposes_the_rate_limit_headers(monkeypatch):
     assert kwargs["allow_credentials"] is True
 
 
+def test_read_only_instance_boots_without_any_spending_keys(monkeypatch):
+    """The security property behind the public demo.
+
+    `DEMO_READ_ONLY` ships True, so the deployed box is expected to carry no
+    OpenAI or YouTube credential at all — not a placeholder, nothing. If this
+    ever regressed to a boot-time requirement, the deploy would either die or
+    be forced to hold a real key it never uses.
+    """
+    monkeypatch.setattr("app.config.settings.DEMO_READ_ONLY", True)
+    monkeypatch.delenv("OPENAI_KEY", raising=False)
+    monkeypatch.delenv("YOUTUBE_API", raising=False)
+
+    assert isinstance(create_app(), FastAPI)
+
+
+@pytest.mark.parametrize("missing", ["OPENAI_KEY", "YOUTUBE_API"])
+def test_pipeline_instance_refuses_to_boot_without_its_spending_keys(
+    monkeypatch, missing
+):
+    """The other half: a normal instance must still fail loudly and early.
+
+    Resolving these lazily would otherwise let a typo'd `.env` get all the way
+    to the first LLM call, mid-pre-flight, after a run row already exists.
+    """
+    monkeypatch.setattr("app.config.settings.DEMO_READ_ONLY", False)
+    monkeypatch.setenv("OPENAI_KEY", "test-openai-key")
+    monkeypatch.setenv("YOUTUBE_API", "test-youtube-key")
+    monkeypatch.delenv(missing, raising=False)
+
+    with pytest.raises(RuntimeError, match=missing):
+        create_app()
+
+
 def test_create_app_returns_independent_instances():
     assert create_app() is not create_app()

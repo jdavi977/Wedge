@@ -1,14 +1,20 @@
 from openai import OpenAI
 
-from app.config.secrets import OPENAI_KEY
+from app.config.secrets import keyChecker
 
 _client: OpenAI | None = None
 
 
 def get_openai_client() -> OpenAI:
+    """Build (once) the OpenAI client.
+
+    The key is resolved here rather than at import so a read-only deploy, which
+    never reaches this call, is not required to carry an OpenAI credential at
+    all (see `app/config/secrets.py`).
+    """
     global _client
     if _client is None:
-        _client = OpenAI(api_key=OPENAI_KEY)
+        _client = OpenAI(api_key=keyChecker("OPENAI_KEY"))
     return _client
 
 

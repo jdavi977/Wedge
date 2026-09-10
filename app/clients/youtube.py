@@ -6,8 +6,6 @@ from googleapiclient.errors import HttpError
 
 from app.config.secrets import keyChecker
 
-YOUTUBE_API = keyChecker("YOUTUBE_API")
-
 logger = logging.getLogger(__name__)
 
 # Debug trace for this client only: mirrors the run_pipeline / per_source_extraction
@@ -32,7 +30,13 @@ _BENIGN_COMMENT_ERROR_REASONS = {"commentsDisabled", "videoNotFound"}
 
 
 def _service():
-    return build("youtube", "v3", developerKey=YOUTUBE_API)
+    """Build a YouTube Data client.
+
+    The key is resolved per call rather than at import so a read-only deploy,
+    which never reaches this call, is not required to carry a YouTube
+    credential at all (see `app/config/secrets.py`).
+    """
+    return build("youtube", "v3", developerKey=keyChecker("YOUTUBE_API"))
 
 
 def _http_error_reason(e: HttpError) -> str:
