@@ -1,6 +1,6 @@
 /* Display formatting shared across the v2 pages.
  *
- * `relativeTime` was copy-pasted into Home and My Runs; the v2.2 port adds a
+ * `relativeTime` was copy-pasted into Home and the runs list; the v2.2 port adds a
  * third caller (the result header), so it lives here once.
  */
 

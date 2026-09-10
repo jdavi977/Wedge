@@ -16,11 +16,11 @@ React 19 + Vite SPA, organised around the run lifecycle:
   result when `done`. Reached by approving a run or opening one from the feed,
   and addressable at `/runs/:id` — paste the URL into a fresh tab and the
   result loads directly (US-4 leave/return, US-5 share; see Patterns below).
-- **My Runs** → frontend-only filter of the public feed against `localStorage`
-  `run_id`s (no auth/accounts in v1).
+- **All Runs** → the full `GET /runs` feed, cursor-paged (no auth/accounts in
+  v1, so every completed run is public and there is nothing to scope to).
 
 Pages live **flat in `src/`** (`HomeV2.jsx`, `NewRun.jsx`, `RunResult.jsx`,
-`MyRuns.jsx`) — there is no `src/pages/` directory.
+`AllRuns.jsx`) — there is no `src/pages/` directory.
 
 ## Chrome & Design System
 The shell is a sticky top header + site footer (`components/SiteHeader.jsx`,

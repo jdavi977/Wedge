@@ -27,7 +27,7 @@ export default function SiteFooter() {
           <div className="tie-footer-col-title">Run</div>
           <Link className="tie-footer-link" to="/runs/new">Start a run</Link>
           <Link className="tie-footer-link" to="/">Recent runs</Link>
-          <Link className="tie-footer-link" to="/runs/mine">My runs</Link>
+          <Link className="tie-footer-link" to="/runs/all">All runs</Link>
         </div>
         <div className="tie-footer-col">
           <div className="tie-footer-col-title">About</div>

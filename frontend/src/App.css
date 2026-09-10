@@ -103,17 +103,6 @@
   background: var(--tie-fg-1);
 }
 
-.tie-nav-badge {
-  font-size: 0.72rem;
-  font-weight: var(--tie-fw-semibold);
-  padding: 1px 6px;
-  border-radius: var(--tie-radius-pill);
-  background: var(--tie-surface-muted);
-  color: var(--tie-fg-3);
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
-
 /* ── Footer ──────────────────────────────────────────────── */
 .tie-footer {
   display: flex;

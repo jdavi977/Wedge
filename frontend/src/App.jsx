@@ -6,8 +6,7 @@ import SiteFooter from "./components/SiteFooter";
 import HomeV2 from "./HomeV2";
 import NewRun from "./NewRun";
 import RunResult from "./RunResult";
-import MyRuns from "./MyRuns";
-import { getMyRunIds } from "./runStorage";
+import AllRuns from "./AllRuns";
 
 /* App shell for the v2.2 design: sticky header, page area, footer.
  *
@@ -18,12 +17,6 @@ import { getMyRunIds } from "./runStorage";
 function App() {
   const { pathname } = useLocation();
 
-  // The header's "My Runs" badge counts the run ids this browser remembers.
-  // New Run writes that list at submit time, so it is read straight through on
-  // render (the shell only re-renders on navigation) rather than mirrored into
-  // state that would then need syncing.
-  const myRunsCount = getMyRunIds().length;
-
   // Each page is its own document; land at the top of it, not wherever the
   // previous page was scrolled to.
   useEffect(() => {
@@ -32,15 +25,15 @@ function App() {
 
   return (
     <div className="tie-app-shell">
-      <SiteHeader myRunsCount={myRunsCount} />
+      <SiteHeader />
 
       <main className="tie-main">
         <Routes>
           <Route path="/" element={<HomeV2 />} />
           <Route path="/runs/new" element={<NewRun />} />
-          {/* Static `/runs/mine` outranks `/runs/:id` in react-router's match
-              ranking, so My Runs resolves before the dynamic run route. */}
-          <Route path="/runs/mine" element={<MyRuns />} />
+          {/* Static `/runs/all` outranks `/runs/:id` in react-router's match
+              ranking, so All Runs resolves before the dynamic run route. */}
+          <Route path="/runs/all" element={<AllRuns />} />
           <Route path="/runs/:id" element={<RunResult />} />
         </Routes>
       </main>

@@ -1,6 +1,6 @@
 /* Sticky site header — brand, primary nav, "Start a run" CTA.
  *
- * Ported from the v2.2 prototype chrome.jsx. Nav is Home / New Run / My Runs;
+ * Ported from the v2.2 prototype chrome.jsx. Nav is Home / New Run / All Runs;
  * the v1 YouTube, App Store and Insights tabs left with the legacy pages.
  *
  * The prototype drove the active tab from an `currentPage` prop; here NavLink
@@ -11,13 +11,13 @@
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { PrimaryButton, LogoMark } from "./atoms";
 
-export default function SiteHeader({ myRunsCount = 0 }) {
+export default function SiteHeader() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   // A run being watched or read is still part of the "New Run" journey, so the
-  // dynamic /runs/:id route keeps that tab lit — but not /runs/mine, which is
+  // dynamic /runs/:id route keeps that tab lit — but not /runs/all, which is
   // its own tab.
-  const runFlowActive = pathname.startsWith("/runs") && pathname !== "/runs/mine";
+  const runFlowActive = pathname.startsWith("/runs") && pathname !== "/runs/all";
 
   return (
     <header className="tie-header">
@@ -33,9 +33,8 @@ export default function SiteHeader({ myRunsCount = 0 }) {
         <NavLink to="/runs/new" className={`tie-nav-link${runFlowActive ? " active" : ""}`}>
           New Run
         </NavLink>
-        <NavLink to="/runs/mine" className={({ isActive }) => `tie-nav-link${isActive ? " active" : ""}`}>
-          My Runs
-          {myRunsCount > 0 && <span className="tie-nav-badge">{myRunsCount}</span>}
+        <NavLink to="/runs/all" className={({ isActive }) => `tie-nav-link${isActive ? " active" : ""}`}>
+          All Runs
         </NavLink>
         {/* Not a link inside a link: a button navigating on click keeps the
             markup valid while matching the prototype's CTA treatment. */}

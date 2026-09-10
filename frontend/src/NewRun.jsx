@@ -26,7 +26,6 @@ import {
   ErrorStateCard,
   SourceIcon,
 } from "./components/atoms";
-import { rememberRunId } from "./runStorage";
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 
@@ -131,9 +130,6 @@ export default function NewRun() {
         return;
       }
       const data = await res.json();
-      // Remember this run for "My Runs" — collected at submit time, filtered
-      // client-side against the public feed (spec §9.4, no accounts in v1).
-      rememberRunId(data.run_id);
       setPreflight(data);
       setCompetitors(data.preflight?.candidates ?? []);
       setAcknowledged(false);
