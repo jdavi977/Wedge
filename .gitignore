@@ -1,16 +1,21 @@
+# --- Secrets / environment ---
 .env
-!.env.example
 
+# --- Python ---
 __pycache__/
+*.py[cod]
+.venv/
 venv/
+.pytest_cache/
 
+# --- Node / frontend (Vite) ---
 node_modules/
+dist/
 
+# --- Agent tooling ---
 .claude/
 .agents/
 
-ops/deploy/
-data/invalid_data/*
+# --- Project logs ---
 logs/
-
-trend-v2/*
+*.log
