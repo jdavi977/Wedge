@@ -14,8 +14,8 @@
  * Page-level component owns all state and is the only thing that talks to the
  * backend (frontend/CONTEXT.md). Pre-flight sub-pieces below are page-specific.
  */
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   PrimaryButton,
   SecondaryButton,
@@ -112,7 +112,35 @@ export default function NewRun() {
   const [competitors, setCompetitors] = useState([]);
   const [acknowledged, setAcknowledged] = useState(false);
 
-  const canSubmit = idea.trim().length > 0 && !submitting;
+  // Whether this deploy will accept a run at all. Backend state
+  // (app/config/settings.py DEMO_READ_ONLY), read off `GET /` rather than
+  // duplicated into a build-time VITE_ flag: a second copy could disagree with
+  // the API and offer a run the server would refuse with 403.
+  const [readOnly, setReadOnly] = useState(false);
+
+  // Starts false and only ever flips true, so an unreachable or slow health
+  // check leaves the form usable — a local backend that is merely still booting
+  // must not present itself as a read-only demo.
+  useEffect(() => {
+    let active = true;
+    async function loadDeployMode() {
+      try {
+        const res = await fetch(`${API_BASE}/`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active) setReadOnly(data?.read_only === true);
+      } catch {
+        // Unreachable backend is not read-only mode. Leave the form enabled and
+        // let the submit path report the real connection error.
+      }
+    }
+    loadDeployMode();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const canSubmit = idea.trim().length > 0 && !submitting && !readOnly;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -226,13 +254,15 @@ export default function NewRun() {
           />
         </Field>
 
-        <PublicByUrlNote />
+        {readOnly ? <ReadOnlyNote /> : <PublicByUrlNote />}
 
         {error && <ErrorBanner title="Couldn’t run pre-flight">{error}</ErrorBanner>}
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", marginTop: ".5rem", flexWrap: "wrap" }}>
           <div style={{ fontSize: ".82rem", color: "var(--tie-fg-3)" }}>
-            Pre-flight runs in &lt;10s. You’ll review the competitor list before the full pipeline starts.
+            {readOnly
+              ? "Live runs are disabled on this deployment — see above."
+              : "Pre-flight runs in <10s. You’ll review the competitor list before the full pipeline starts."}
           </div>
           <PrimaryButton type="submit" disabled={!canSubmit}>
             {submitting ? (
@@ -245,6 +275,58 @@ export default function NewRun() {
           </PrimaryButton>
         </div>
       </form>
+    </div>
+  );
+}
+
+// Shown in place of the disclosure when the deploy refuses writes. The public
+// demo holds no OpenAI or YouTube key, so a run cannot start here at any price —
+// the honest thing is to say why, point at the real output that already exists,
+// and give the one path that does work: run it yourself with your own keys.
+function ReadOnlyNote() {
+  return (
+    <div
+      style={{
+        padding: "1rem 1.1rem",
+        background: "var(--tie-surface-soft)",
+        border: "1px solid var(--tie-border)",
+        borderRadius: "var(--tie-radius-md)",
+        fontSize: ".9rem",
+        color: "var(--tie-fg-2)",
+        lineHeight: 1.55,
+        display: "flex",
+        gap: ".75rem",
+        alignItems: "flex-start",
+      }}
+    >
+      <span aria-hidden="true" style={{ fontSize: "1rem", lineHeight: 1.4 }}>🔒</span>
+      <div style={{ display: "flex", flexDirection: "column", gap: ".6rem" }}>
+        <div>
+          <strong style={{ color: "var(--tie-fg-1)" }}>Live runs are off in this demo.</strong>{" "}
+          Every run spends real OpenAI and YouTube API quota on the author&apos;s account, so this
+          deployment serves completed runs and refuses new ones.
+        </div>
+        <div>
+          The runs you can browse are real pipeline output, not mock data —{" "}
+          <Link to="/runs/all" style={{ color: "var(--tie-accent)", fontWeight: 500 }}>
+            read a finished one
+          </Link>{" "}
+          to see the gaps and the verbatim quotes behind them.
+        </div>
+        <div style={{ color: "var(--tie-fg-3)" }}>
+          To run the pipeline on your own idea:{" "}
+          <a
+            href="https://github.com/jdavi977/Trend-Insight-Engine"
+            target="_blank"
+            rel="noreferrer"
+            style={{ color: "var(--tie-accent)", fontWeight: 500 }}
+          >
+            clone the repo
+          </a>
+          , add your own <code>OPENAI_KEY</code> and <code>YOUTUBE_API</code> keys to{" "}
+          <code>.env</code>, and start the backend locally. The setup steps are in the README.
+        </div>
+      </div>
     </div>
   );
 }

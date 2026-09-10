@@ -42,7 +42,22 @@ def test_create_app_registers_only_v2_routes():
 def test_root_returns_health_payload(client):
     response = client.get("/")
     assert response.status_code == 200
-    assert response.json() == {"service": "trend-insight-engine", "status": "ok"}
+    assert response.json() == {
+        "service": "trend-insight-engine",
+        "status": "ok",
+        "read_only": False,
+    }
+
+
+def test_root_reports_read_only_when_the_deploy_gate_is_on(client, mocker):
+    """The frontend reads its read-only state from here instead of holding a
+    build-time copy of the flag, so this field is a contract, not a debug aid."""
+    mocker.patch("app.config.settings.DEMO_READ_ONLY", True)
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.json()["read_only"] is True
 
 
 @pytest.mark.parametrize(

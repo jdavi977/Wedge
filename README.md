@@ -53,6 +53,20 @@ Solo founders and indie builders wanting to validate a product idea before commm
 
 **Try it:** [DEMO_URL] · **Example run:** [LINK TO A COMPLETED PUBLIC RUN]
 
+> **The live demo is read-only — you can browse runs, but not start one.**
+> Every run spends real OpenAI and YouTube API quota on my account, so the
+> deployed instance serves completed runs and refuses new ones. It isn't a
+> disabled button: the public box is deployed with no model or ingestion keys at
+> all, and `POST /runs` refuses with a `403` before it reaches the LLM.
+>
+> What's there is genuine pipeline output, not a mock — every gap still carries
+> the verbatim user quotes it was derived from, so you can check the evidence
+> rather than take my word for it.
+>
+> **To run the pipeline on your own idea**, clone the repo and supply your own
+> API keys — see [Getting Started](#getting-started). It's the same code path;
+> nothing about the demo is a special case.
+
 <details>
 <summary>Screenshots</summary>
 
@@ -126,6 +140,11 @@ Solo founders and indie builders wanting to validate a product idea before commm
 
 ## Getting Started
 
+There is no shared or hosted API key — running the pipeline means bringing your
+own. Supabase and the YouTube Data API both have free tiers that comfortably
+cover local use; OpenAI is pay-as-you-go, and a run costs cents rather than
+dollars.
+
 ### Prerequisites
 
 - Python [3.X]+ and Node [20]+
@@ -135,8 +154,8 @@ Solo founders and indie builders wanting to validate a product idea before commm
 ### Setup
 
 ```bash
-git clone https://github.com/[USER]/[REPO].git
-cd [REPO]
+git clone https://github.com/jdavi977/Trend-Insight-Engine.git
+cd Trend-Insight-Engine
 
 # Backend
 python -m venv .venv && source .venv/bin/activate
@@ -171,6 +190,21 @@ cd frontend && npm run dev         # SPA  → http://localhost:5173
 pytest                             # backend
 cd frontend && npm run lint        # frontend
 ```
+
+### Running the pipeline locally
+
+`DEMO_READ_ONLY` in [`app/config/settings.py`](app/config/settings.py) ships as
+`True`, so a fresh checkout — like the public deploy — serves completed runs and
+refuses new ones. Set it to `False` to run the pipeline on your own keys:
+
+```python
+DEMO_READ_ONLY = False   # local only — don't commit this
+```
+
+The committed value is what deploys, which is why the safe one is committed.
+
+The frontend doesn't hold its own copy of the switch; it reads the state from
+`GET /`, so the UI can never offer a run the API would refuse.
 
 ---
 

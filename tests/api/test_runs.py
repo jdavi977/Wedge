@@ -427,3 +427,81 @@ def test_post_runs_succeeds_when_no_pipeline_is_running(client, mocker):
     )
 
     assert response.status_code == 200
+
+
+# --- read-only demo gate (public deploy) ------------------------------------
+
+
+@pytest.fixture
+def read_only(mocker):
+    """Flip the deploy into read-only demo mode for one test.
+
+    Patched on the settings *module* attribute, which is how
+    `require_writes_enabled` reads it — see app/api/dependencies.py.
+    """
+    mocker.patch("app.config.settings.DEMO_READ_ONLY", True)
+
+
+def test_post_runs_forbidden_in_read_only_mode(client, mocker, read_only):
+    # The point of the gate is that it costs nothing: assert not just the 403 but
+    # that neither the row insert nor the pre-flight LLM call was reached.
+    insert = mocker.patch("app.services.idea_run_service.insert_idea_run")
+    preflight = mocker.patch("app.services.idea_run_service.preflight_service.run")
+
+    response = client.post("/runs", json={"idea": "note-taking app"})
+
+    assert response.status_code == 403
+    insert.assert_not_called()
+    preflight.assert_not_called()
+
+
+def test_approve_forbidden_in_read_only_mode(client, mocker, read_only):
+    read = mocker.patch("app.services.run_pipeline_service.get_idea_run")
+    pipeline = mocker.patch("app.services.run_pipeline_service.run_pipeline")
+
+    response = client.post(
+        "/runs/11111111-1111-1111-1111-111111111111/approve",
+        json={"competitors": [_competitor_body()]},
+    )
+
+    assert response.status_code == 403
+    read.assert_not_called()
+    pipeline.assert_not_called()
+
+
+def test_reads_are_unaffected_by_read_only_mode(client, mocker, read_only):
+    """The whole point of the read-only deploy: seeded runs stay browsable.
+
+    Covers all three GETs — liveness, the feed the home page reads, and the
+    run permalink a recruiter is handed.
+    """
+    done = _row(status_="done")
+    mocker.patch(
+        "app.services.idea_run_service.list_done_idea_runs",
+        return_value=[
+            {"id": "r1", "idea": "first idea", "updated_at": "2026-05-28T09:00:00+00:00"},
+        ],
+    )
+    mocker.patch("app.services.idea_run_service.get_idea_run", return_value=done)
+    mocker.patch("app.services.idea_run_service.list_gaps_for_run", return_value=[])
+
+    assert client.get("/").status_code == 200
+
+    feed = client.get("/runs")
+    assert feed.status_code == 200
+    assert feed.json()[0]["run_id"] == "r1"
+
+    permalink = client.get(f"/runs/{done['id']}")
+    assert permalink.status_code == 200
+    assert permalink.json()["status"] == "done"
+
+
+def test_writes_are_allowed_when_the_gate_is_off(client, mocker):
+    """The other side of the gate: with DEMO_READ_ONLY False — a local checkout,
+    and what the `_writes_enabled` conftest fixture gives the suite — POST /runs
+    behaves exactly as it did before the gate existed."""
+    _mock_create_run_success(mocker)
+
+    response = client.post("/runs", json={"idea": "note-taking app"})
+
+    assert response.status_code == 200

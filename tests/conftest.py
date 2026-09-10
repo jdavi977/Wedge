@@ -35,3 +35,16 @@ def _reset_guard_state():
     _clear()
     yield
     _clear()
+
+
+@pytest.fixture(autouse=True)
+def _writes_enabled(monkeypatch):
+    """Run the suite with the read-only demo gate off.
+
+    `DEMO_READ_ONLY` ships as True so the public deploy is read-only by default
+    (app/config/settings.py), but the suite's job is to exercise the write path
+    — POST /runs, approve, the pipeline — so it runs as a normal instance would.
+    Tests that want the gate patch it back to True themselves; autouse fixtures
+    resolve first, so an opt-in patch wins.
+    """
+    monkeypatch.setattr("app.config.settings.DEMO_READ_ONLY", False)
