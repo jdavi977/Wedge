@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -86,6 +87,53 @@ def test_removed_feedback_and_report_endpoints_return_404(client, path):
     """The feedback + report surface was cut in the scope-down (issue #89)."""
     response = client.post(path, json={"reason": "spam", "direction": "continue"})
     assert response.status_code == 404
+
+
+def _cors_origins(app):
+    """Pull the configured allowlist back off the CORS middleware."""
+    for middleware in app.user_middleware:
+        if middleware.cls is CORSMiddleware:
+            return middleware.kwargs["allow_origins"]
+    raise AssertionError("CORSMiddleware is not installed")
+
+
+def test_cors_defaults_to_the_vite_dev_server(monkeypatch):
+    """No env set is the local-dev case; it must work without configuration."""
+    monkeypatch.delenv("ALLOWED_ORIGINS", raising=False)
+
+    assert _cors_origins(create_app()) == ["http://localhost:5173"]
+
+
+def test_cors_reads_a_comma_separated_allowlist(monkeypatch):
+    """A deploy names its frontend origin (the Vercel domain) via env, not code."""
+    monkeypatch.setenv(
+        "ALLOWED_ORIGINS", "http://localhost:5173, https://trend.vercel.app "
+    )
+
+    assert _cors_origins(create_app()) == [
+        "http://localhost:5173",
+        "https://trend.vercel.app",
+    ]
+
+
+def test_cors_falls_back_when_the_env_var_is_blank(monkeypatch):
+    """An empty allowlist would block every browser request with no visible
+    cause, so a blank value is treated as unset rather than as a lockdown."""
+    monkeypatch.setenv("ALLOWED_ORIGINS", " , ")
+
+    assert _cors_origins(create_app()) == ["http://localhost:5173"]
+
+
+def test_cors_still_exposes_the_rate_limit_headers(monkeypatch):
+    """The New Run page reads these to render 429s (spec 9.3, issue #64)."""
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://trend.vercel.app")
+    app = create_app()
+
+    kwargs = next(
+        m.kwargs for m in app.user_middleware if m.cls is CORSMiddleware
+    )
+    assert kwargs["expose_headers"] == ["Retry-After", "X-RateLimit-Reason"]
+    assert kwargs["allow_credentials"] is True
 
 
 def test_create_app_returns_independent_instances():

@@ -15,13 +15,31 @@ logging.basicConfig(
 
 logger = logging.getLogger("api")
 
+# Browser origins allowed to call this API, comma-separated. Env-driven so a
+# deploy can name its frontend host (the Vercel domain) without a code change;
+# the default is the Vite dev server, so local dev needs no env set at all.
+DEFAULT_ALLOWED_ORIGINS = "http://localhost:5173"
+
+
+def _allowed_origins() -> list[str]:
+    """Parse ALLOWED_ORIGINS, falling back to the dev default.
+
+    Called from `create_app()` rather than at import time so `load_dotenv()` in
+    `app.config.secrets` has already run. An env var that parses to nothing
+    (unset, blank, or all commas) falls back to the default: a silently empty
+    allowlist would block every browser request with no visible cause.
+    """
+    raw = os.getenv("ALLOWED_ORIGINS", "")
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return origins or [DEFAULT_ALLOWED_ORIGINS]
+
 
 def create_app() -> FastAPI:
     app = FastAPI()
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173"],
+        allow_origins=_allowed_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
