@@ -236,9 +236,7 @@ export default function NewRun() {
           What are you thinking about building?
         </h1>
         <p className="tie-hero-sub">
-          One idea per run. Vague (<em style={{ color: "var(--tie-fg-2)" }}>“2.5d survivor-like”</em>) or
-          specific (<em style={{ color: "var(--tie-fg-2)" }}>“notes app with offline sync”</em>) —
-          pre-flight will propose the competitors to read.
+          Type an idea, pre-flight will propose the competitors to read.
         </p>
       </div>
 

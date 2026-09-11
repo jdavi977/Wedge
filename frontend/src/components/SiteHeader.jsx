@@ -22,7 +22,6 @@ export default function SiteHeader() {
   return (
     <header className="tie-header">
       <NavLink to="/" className="tie-brand">
-        <LogoMark size={9} />
         <span>Wedge</span>
       </NavLink>
 

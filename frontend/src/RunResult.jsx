@@ -254,12 +254,7 @@ function RunningState({ run, error }) {
 
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem", position: "sticky", top: "5rem" }}>
           <SidePanel title="Synthesis" badge={<StepBadge tone="default">Pending</StepBadge>}>
-            Once every source finishes, we pool their quotes and synthesise ranked gaps. Every gap
-            must cite at least two of those quotes — or it’s rejected.
-          </SidePanel>
-          <SidePanel title="Source failure policy" muted>
-            Each source retries once with backoff. If fewer than 70% succeed the run fails;
-            otherwise the result names the sources that dropped out.
+            Once every source finishes, we pool their quotes and synthesise ranked gaps. 
           </SidePanel>
           <p style={{ margin: 0, fontSize: ".82rem", color: "var(--tie-fg-3)", lineHeight: 1.5 }}>
             Idea: <span style={{ color: "var(--tie-fg-2)" }}>“{run.idea}”</span>
