@@ -1,16 +1,11 @@
-"""Orchestrates the idea-run lifecycle for the `/runs` HTTP surface.
-
-Spec: planning/specs/v2-slice-1-end-to-end_spec.md §6.
-Layer rule (PRD §10): router → idea_run_service → pipeline stages. The router
-must not import preflight/synthesis/persistence directly.
-"""
+"""The life of a run: create it, approve it, read it back."""
 from __future__ import annotations
 
 import logging
 from datetime import datetime
 from typing import Optional
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 
 from app.clients.supabase import (
     get_idea_run,
@@ -20,30 +15,46 @@ from app.clients.supabase import (
     update_idea_run_failed,
     update_idea_run_failed_if_running,
     update_idea_run_preflight,
+    update_idea_run_running,
 )
+from app.config.constants import BUSY_RETRY_AFTER_SECONDS, LOW_SIGNAL_CANDIDATE_THRESHOLD
+from app.pipeline import find_competitors, run_pipeline
 from app.schemas.runs import (
+    Competitor,
     FailureReason,
+    RunApprove,
     RunCreate,
     RunCreateResponse,
     RunFeedItem,
     RunStateResponse,
 )
-from app.services import preflight_service, run_pipeline_service
 
 logger = logging.getLogger(__name__)
+
+# Runs this server is processing right now. Lost on restart, see _reconcile_orphaned_running.
+_live_runs: set[str] = set()
+
+
+def check_not_busy() -> None:
+    """Raise 429 if a run is already in progress."""
+    if _live_runs:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="A run is already in progress. Please try again shortly.",
+            headers={
+                "Retry-After": str(BUSY_RETRY_AFTER_SECONDS),
+                "X-RateLimit-Reason": "busy",
+            },
+        )
 
 
 def create_run(request: RunCreate) -> RunCreateResponse:
     row = insert_idea_run(request.idea)
     run_id = row["id"]
 
-    # The pre-flight call runs synchronously inside the request (spec §6). Without
-    # this guard a pre-flight LLM/network failure — or the §7.1 ValidationError on
-    # a malformed payload — would strand the row at `pending` forever, leaving the
-    # New Run page on a spinner that never resolves (slice 3 §7.2). On any failure
-    # we transition the row to `failed` + `internal_error` and surface a clean 500.
+    # Without this, a pre-flight error would leave the run pending forever.
     try:
-        preflight = preflight_service.run(request.idea)
+        preflight = find_competitors(request.idea)
     except Exception:
         update_idea_run_failed(run_id, FailureReason.internal_error.value)
         logger.exception("run_preflight_failed run_id=%s", run_id)
@@ -69,6 +80,61 @@ def create_run(request: RunCreate) -> RunCreateResponse:
     )
 
 
+def approve_run(
+    run_id: str,
+    request: RunApprove,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    """Check the run is ready, mark it running and start the pipeline."""
+    row = get_idea_run(run_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Run not found"
+        )
+    if row["status"] != "preflight_ready":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Run is '{row['status']}', expected 'preflight_ready'",
+        )
+    candidate_count = len(row.get("competitors_json") or [])
+    if (
+        candidate_count < LOW_SIGNAL_CANDIDATE_THRESHOLD
+        and request.acknowledged_low_signal is not True
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Low-signal run requires acknowledged_low_signal=true",
+        )
+
+    competitors = [c.model_dump() for c in request.competitors]
+    # Only one of two simultaneous approvals gets past this update.
+    if update_idea_run_running(run_id, competitors) is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Run is no longer 'preflight_ready' (already approved?)",
+        )
+    _live_runs.add(run_id)
+
+    background_tasks.add_task(
+        _run_in_background,
+        run_id=run_id,
+        idea=row["idea"],
+        competitors=request.competitors,
+    )
+
+    logger.info("run_approved run_id=%s sources=%d", run_id, len(competitors))
+    return {"run_id": run_id, "status": "running"}
+
+
+async def _run_in_background(
+    run_id: str, idea: str, competitors: list[Competitor]
+) -> None:
+    try:
+        await run_pipeline(run_id=run_id, idea=idea, competitors=competitors)
+    finally:
+        _live_runs.discard(run_id)
+
+
 def get_run(run_id: str) -> Optional[RunStateResponse]:
     row = get_idea_run(run_id)
     if row is None:
@@ -78,18 +144,13 @@ def get_run(run_id: str) -> Optional[RunStateResponse]:
 
 
 def _reconcile_orphaned_running(row: dict) -> dict:
-    """Read-time restart reconciliation (spec §5.2, US-S4).
+    """Mark a run failed if the server restarted while it was running.
 
-    `_jobs` is in-memory and lost on restart, so a row the DB still calls
-    `running` with no live pipeline here was orphaned by a server restart.
-    Transition it to `failed` + `failure_reason: server_restart` before
-    returning. The write is conditional on `status='running'` (the supabase
-    guard), so a genuinely-live run on another code path is never clobbered;
-    if that guard finds no row we keep the row we already read.
+    `_live_runs` is only in memory, so a "running" row missing from it was cut off.
     """
     if row["status"] != "running":
         return row
-    if run_pipeline_service.is_pipeline_live(row["id"]):
+    if row["id"] in _live_runs:
         return row
 
     updated = update_idea_run_failed_if_running(
@@ -116,8 +177,6 @@ def list_done_runs(limit: int, before: Optional[datetime]) -> list[RunFeedItem]:
 
 
 def _row_to_state(row: dict) -> RunStateResponse:
-    # Gaps live in their own table; only fetch them for the terminal `done` view
-    # (spec §6 — GET /runs/:id returns the full result once complete).
     gaps = _gaps_for(row) if row["status"] == "done" else []
     return RunStateResponse(
         run_id=row["id"],
@@ -135,7 +194,6 @@ def _row_to_state(row: dict) -> RunStateResponse:
 
 
 def _gaps_for(row: dict) -> list[dict]:
-    """Map persisted `gaps` rows to the GapItem-shaped dicts the schema expects."""
     return [
         {
             "gap_id": g["gap_id"],

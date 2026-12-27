@@ -1,9 +1,9 @@
-"""Background pipeline + approve tests (issue #50 / spec §6 + §8).
+"""Background pipeline tests.
 
 The pipeline's external edges are mocked at the module boundary:
-- ingestion via `_ingest`
+- fetching via `_fetch_comments`
 - per-source extraction via `extract_per_source`
-- synthesis via `synthesis_stage.synthesize`
+- synthesis via `synthesize`
 - PII redaction via `redact`
 - persistence via the supabase update/insert functions
 
@@ -17,10 +17,10 @@ import threading
 import time
 
 import pytest
-from fastapi import BackgroundTasks, HTTPException
 
-from app.schemas.runs import Competitor, Coverage, GapItem, PainItem, Quote, RunApprove
-from app.services import run_pipeline_service as svc
+from app.config.constants import OPENAI_CONCURRENCY
+from app.schemas.runs import Competitor, Coverage, GapItem, PainItem, Quote
+from app import pipeline
 
 RUN_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -43,123 +43,10 @@ def _gap(gap_id="gap_001", evidence=("q01", "q02")):
                    evidence_quote_ids=list(evidence))
 
 
-def _row(
-    status_="preflight_ready",
-    candidate_count=5,
-):
-    """Build an `idea_runs` row. `candidate_count` is the pre-flight candidate
-    pool size persisted to `competitors_json` — the low-signal gate (issue #69)
-    keys off its length, so it defaults to >= LOW_SIGNAL_CANDIDATE_THRESHOLD."""
-    return {
-        "id": RUN_ID,
-        "idea": "note-taking app with better offline sync",
-        "status": status_,
-        "competitors_json": [
-            _competitor(identifier=f"vid_{i}").model_dump()
-            for i in range(candidate_count)
-        ],
-    }
-
-
-@pytest.fixture(autouse=True)
-def _clear_jobs():
-    svc._jobs.clear()
-    yield
-    svc._jobs.clear()
-
-
 @pytest.fixture(autouse=True)
 def _no_backoff_sleep(mocker):
     """Collapse the per-source retry backoff so tests don't actually wait."""
-    mocker.patch.object(svc, "_backoff_delay", return_value=0)
-
-
-# --- approve() --------------------------------------------------------------
-
-
-class TestApprove:
-    def test_happy_path_transitions_and_enqueues(self, mocker):
-        mocker.patch.object(svc, "get_idea_run", return_value=_row())
-        update_running = mocker.patch.object(svc, "update_idea_run_running")
-        run_pipeline = mocker.patch.object(svc, "run_pipeline")
-        bg = BackgroundTasks()
-
-        result = svc.approve(RUN_ID, RunApprove(competitors=[_competitor()]), bg)
-
-        assert result == {"run_id": RUN_ID, "status": "running"}
-        update_running.assert_called_once()
-        assert update_running.call_args.args[0] == RUN_ID
-        assert svc._jobs[RUN_ID]["status"] == "running"
-        assert len(bg.tasks) == 1  # pipeline enqueued, not yet run
-        run_pipeline.assert_not_called()  # BackgroundTasks runs it later
-
-    def test_missing_run_404(self, mocker):
-        mocker.patch.object(svc, "get_idea_run", return_value=None)
-
-        with pytest.raises(HTTPException) as exc:
-            svc.approve(RUN_ID, RunApprove(competitors=[_competitor()]), BackgroundTasks())
-
-        assert exc.value.status_code == 404
-
-    def test_wrong_status_409(self, mocker):
-        mocker.patch.object(svc, "get_idea_run", return_value=_row(status_="running"))
-
-        with pytest.raises(HTTPException) as exc:
-            svc.approve(RUN_ID, RunApprove(competitors=[_competitor()]), BackgroundTasks())
-
-        assert exc.value.status_code == 409
-
-    def test_below_threshold_without_ack_400(self, mocker):
-        # Below LOW_SIGNAL_CANDIDATE_THRESHOLD (4) candidates → ack required.
-        mocker.patch.object(svc, "get_idea_run", return_value=_row(candidate_count=3))
-        update_running = mocker.patch.object(svc, "update_idea_run_running")
-
-        with pytest.raises(HTTPException) as exc:
-            svc.approve(RUN_ID, RunApprove(competitors=[_competitor()]), BackgroundTasks())
-
-        assert exc.value.status_code == 400
-        update_running.assert_not_called()
-
-    def test_below_threshold_with_ack_proceeds(self, mocker):
-        mocker.patch.object(svc, "get_idea_run", return_value=_row(candidate_count=3))
-        mocker.patch.object(svc, "update_idea_run_running")
-        mocker.patch.object(svc, "run_pipeline")
-
-        result = svc.approve(
-            RUN_ID,
-            RunApprove(competitors=[_competitor()], acknowledged_low_signal=True),
-            BackgroundTasks(),
-        )
-
-        assert result["status"] == "running"
-
-    def test_at_threshold_proceeds_without_ack(self, mocker):
-        # >= threshold candidates approve freely.
-        mocker.patch.object(
-            svc,
-            "get_idea_run",
-            return_value=_row(candidate_count=4),
-        )
-        mocker.patch.object(svc, "update_idea_run_running")
-        run_pipeline = mocker.patch.object(svc, "run_pipeline")
-
-        result = svc.approve(
-            RUN_ID, RunApprove(competitors=[_competitor()]), BackgroundTasks()
-        )
-
-        assert result["status"] == "running"
-        run_pipeline.assert_not_called()  # enqueued via BackgroundTasks, not called
-
-    def test_zero_candidates_without_ack_400(self, mocker):
-        # US-S1 no-sources band (0 candidates) is below threshold → still gated.
-        mocker.patch.object(svc, "get_idea_run", return_value=_row(candidate_count=0))
-        update_running = mocker.patch.object(svc, "update_idea_run_running")
-
-        with pytest.raises(HTTPException) as exc:
-            svc.approve(RUN_ID, RunApprove(competitors=[_competitor()]), BackgroundTasks())
-
-        assert exc.value.status_code == 400
-        update_running.assert_not_called()
+    mocker.patch.object(pipeline, "_backoff_delay", return_value=0)
 
 
 # --- run_pipeline() ---------------------------------------------------------
@@ -167,13 +54,13 @@ class TestApprove:
 
 def _wire_pipeline(mocker, *, extract_returns, gaps, coverage):
     """Mock every pipeline edge; return the persistence mocks for assertions."""
-    mocker.patch.object(svc, "_ingest", return_value=[{"Likes": 100, "Text": "x"}])
-    mocker.patch.object(svc, "extract_per_source", side_effect=extract_returns)
-    mocker.patch.object(svc, "redact", side_effect=lambda t: t.replace("john@example.com", "[REDACTED_EMAIL]"))
-    mocker.patch("app.llm.synthesis.synthesize", return_value=(gaps, coverage))
-    done = mocker.patch.object(svc, "update_idea_run_done")
-    failed = mocker.patch.object(svc, "update_idea_run_failed")
-    insert = mocker.patch.object(svc, "insert_gaps")
+    mocker.patch.object(pipeline, "_fetch_comments", return_value=[{"Likes": 100, "Text": "x"}])
+    mocker.patch.object(pipeline, "extract_per_source", side_effect=extract_returns)
+    mocker.patch.object(pipeline, "redact", side_effect=lambda t: t.replace("john@example.com", "[REDACTED_EMAIL]"))
+    mocker.patch("app.pipeline.synthesize", return_value=(gaps, coverage))
+    done = mocker.patch.object(pipeline, "update_idea_run_done")
+    failed = mocker.patch.object(pipeline, "update_idea_run_failed")
+    insert = mocker.patch.object(pipeline, "insert_gaps")
     return done, failed, insert
 
 
@@ -190,7 +77,7 @@ class TestRunPipeline:
             mocker, extract_returns=extract_returns, gaps=[_gap()], coverage=coverage,
         )
 
-        asyncio.run(svc.run_pipeline(
+        asyncio.run(pipeline.run_pipeline(
             run_id=RUN_ID, idea="idea",
             competitors=competitors,
         ))
@@ -200,14 +87,13 @@ class TestRunPipeline:
         kwargs = done.call_args.kwargs
         assert set(kwargs["quotes"].keys()) == {"q01", "q02"}
         assert kwargs["coverage"]["quotes_retrieved"] == 2
-        # The idea-match stage was folded away (#88) — nothing writes it now.
+        # The idea-match stage was folded away — nothing writes it now.
         assert "idea_match" not in kwargs
         # gaps inserted with run_id + ordinal
         rows = insert.call_args.args[0]
         assert rows[0]["run_id"] == RUN_ID
         assert rows[0]["ordinal"] == 1
         assert rows[0]["gap_id"] == "gap_001"
-        assert svc._jobs.get(RUN_ID, {}).get("status") != "failed"
 
     def test_synthesis_sees_pooled_quotes_and_pain(self, mocker):
         competitors = [_competitor(identifier="vid_1"), _competitor(identifier="vid_2", url="https://youtu.be/vid_2")]
@@ -217,10 +103,10 @@ class TestRunPipeline:
         ]
         _wire_pipeline(mocker, extract_returns=extract_returns,
                        gaps=[_gap()], coverage=Coverage(quotes_retrieved=2, quotes_cited=2, citation_ratio=1.0))
-        synth = mocker.patch("app.llm.synthesis.synthesize",
+        synth = mocker.patch("app.pipeline.synthesize",
                              return_value=([_gap()], Coverage(quotes_retrieved=2, quotes_cited=2, citation_ratio=1.0)))
 
-        asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="my idea",
+        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="my idea",
                                      competitors=competitors))
 
         args = synth.call_args.args
@@ -239,23 +125,23 @@ class TestRunPipeline:
             gaps=[],
             coverage=Coverage(quotes_retrieved=1, quotes_cited=0, citation_ratio=0.0),
         )
-        done = mocker.patch.object(svc, "update_idea_run_done")
+        done = mocker.patch.object(pipeline, "update_idea_run_done")
 
-        asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
+        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="idea",
                                      competitors=competitors))
 
         persisted = done.call_args.kwargs["quotes"]["q01"]["text_redacted"]
         assert "john@example.com" not in persisted
         assert "[REDACTED_EMAIL]" in persisted
 
-    def test_semaphore_caps_concurrent_openai_calls_at_five(self, mocker):
+    def test_semaphore_caps_concurrent_openai_calls(self, mocker):
         competitors = [_competitor(identifier=f"vid_{i}", url=f"https://youtu.be/vid_{i}") for i in range(10)]
-        mocker.patch.object(svc, "_ingest", return_value=[])
-        mocker.patch.object(svc, "redact", side_effect=lambda t: t)
-        mocker.patch("app.llm.synthesis.synthesize",
+        mocker.patch.object(pipeline, "_fetch_comments", return_value=[])
+        mocker.patch.object(pipeline, "redact", side_effect=lambda t: t)
+        mocker.patch("app.pipeline.synthesize",
                      return_value=([], Coverage(quotes_retrieved=0, quotes_cited=0, citation_ratio=0.0)))
-        mocker.patch.object(svc, "update_idea_run_done")
-        mocker.patch.object(svc, "insert_gaps")
+        mocker.patch.object(pipeline, "update_idea_run_done")
+        mocker.patch.object(pipeline, "insert_gaps")
 
         lock = threading.Lock()
         state = {"current": 0, "max": 0}
@@ -269,16 +155,16 @@ class TestRunPipeline:
                 state["current"] -= 1
             return ([], [])
 
-        mocker.patch.object(svc, "extract_per_source", side_effect=_tracking_extract)
+        mocker.patch.object(pipeline, "extract_per_source", side_effect=_tracking_extract)
 
-        asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
+        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="idea",
                                      competitors=competitors))
 
-        assert state["max"] <= svc._OPENAI_CONCURRENCY
+        assert state["max"] <= OPENAI_CONCURRENCY
         assert state["max"] > 1  # genuinely concurrent, not serialised
 
 
-# --- source resilience: retry + partial-source threshold (issue #60) ---------
+# --- source resilience: retry + partial-source threshold --------------------
 
 
 def _extract_dispatch(*, fail_ids=(), fail_once_ids=()):
@@ -327,10 +213,10 @@ class TestSourceResilience:
             extract_returns=_extract_dispatch(fail_once_ids=("vid_2",)),
             gaps=[_gap()], coverage=coverage,
         )
-        synth = mocker.patch("app.llm.synthesis.synthesize",
+        synth = mocker.patch("app.pipeline.synthesize",
                              return_value=([_gap()], coverage))
 
-        asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
+        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="idea",
                                      competitors=competitors))
 
         failed.assert_not_called()
@@ -349,9 +235,9 @@ class TestSourceResilience:
             extract_returns=_extract_dispatch(fail_ids=("vid_3", "vid_7")),
             gaps=[_gap()], coverage=coverage,
         )
-        mocker.patch("app.llm.synthesis.synthesize", return_value=([_gap()], coverage))
+        mocker.patch("app.pipeline.synthesize", return_value=([_gap()], coverage))
 
-        asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
+        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="idea",
                                      competitors=competitors))
 
         failed.assert_not_called()
@@ -363,7 +249,6 @@ class TestSourceResilience:
         assert failed_names == {"Vid 3", "Vid 7"}
 
     def test_four_of_ten_failing_ends_failed_below_threshold(self, mocker):
-        svc._jobs[RUN_ID] = {"status": "running"}
         competitors = _ten_competitors()
         coverage = Coverage(quotes_retrieved=6, quotes_cited=6, citation_ratio=1.0)
         done, failed, _ = _wire_pipeline(
@@ -372,13 +257,12 @@ class TestSourceResilience:
             gaps=[_gap()], coverage=coverage,
         )
 
-        asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
+        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="idea",
                                      competitors=competitors))
 
         done.assert_not_called()
         failed.assert_called_once()
         assert failed.call_args.args[1] == "sources_below_threshold"
-        assert svc._jobs[RUN_ID]["status"] == "failed"
 
     def test_one_source_raising_does_not_cancel_siblings(self, mocker):
         # 1 of 5 fails (80% ≥ 70%) → siblings must all still contribute.
@@ -392,10 +276,10 @@ class TestSourceResilience:
             extract_returns=_extract_dispatch(fail_ids=("vid_2",)),
             gaps=[_gap()], coverage=coverage,
         )
-        synth = mocker.patch("app.llm.synthesis.synthesize",
+        synth = mocker.patch("app.pipeline.synthesize",
                              return_value=([_gap()], coverage))
 
-        asyncio.run(svc.run_pipeline(run_id=RUN_ID, idea="idea",
+        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="idea",
                                      competitors=competitors))
 
         failed.assert_not_called()
@@ -408,47 +292,37 @@ class TestSourceResilience:
     def test_threshold_is_read_from_constants(self):
         from app.config import constants
         assert constants.PARTIAL_SOURCE_THRESHOLD == 0.70
-        assert svc.PARTIAL_SOURCE_THRESHOLD is constants.PARTIAL_SOURCE_THRESHOLD
+        assert pipeline.PARTIAL_SOURCE_THRESHOLD is constants.PARTIAL_SOURCE_THRESHOLD
 
 
 class TestAppStoreIdResolution:
     def test_numeric_id_extracted_from_url(self):
         c = _competitor(source="appstore", identifier="md.obsidian",
                         url="https://apps.apple.com/us/app/obsidian/id1557175442?uo=4")
-        assert svc._appstore_review_id(c) == "1557175442"
+        assert pipeline._appstore_review_id(c) == "1557175442"
 
     def test_numeric_identifier_used_as_fallback(self):
         c = _competitor(source="appstore", identifier="123456", url="https://example.com")
-        assert svc._appstore_review_id(c) == "123456"
+        assert pipeline._appstore_review_id(c) == "123456"
 
     def test_unresolvable_raises(self):
         c = _competitor(source="appstore", identifier="md.obsidian", url="https://example.com")
         with pytest.raises(ValueError):
-            svc._appstore_review_id(c)
+            pipeline._appstore_review_id(c)
 
 
-class TestCheckNotBusy:
-    """Single-active-run guard, rehomed here when the per-IP rate limit and the
-    daily OpenAI budget guards were removed and `rate_limit_service` was deleted.
-    It guards the one-in-process-pipeline invariant, not abuse."""
+class TestUnexpectedErrors:
+    def test_synthesis_error_marks_the_run_failed(self, mocker):
+        coverage = Coverage(quotes_retrieved=1, quotes_cited=0, citation_ratio=0.0)
+        done, failed, insert = _wire_pipeline(
+            mocker, extract_returns=[([], [_quote("q01")])], gaps=[], coverage=coverage,
+        )
+        mocker.patch.object(pipeline, "synthesize", side_effect=RuntimeError("boom"))
 
-    def test_raises_busy_429_when_a_pipeline_is_running(self):
-        svc._jobs["other-run"] = {"status": "running"}
+        asyncio.run(pipeline.run_pipeline(
+            run_id=RUN_ID, idea="idea", competitors=[_competitor()],
+        ))
 
-        with pytest.raises(HTTPException) as exc:
-            svc.check_not_busy()
-
-        assert exc.value.status_code == 429
-        assert exc.value.headers["X-RateLimit-Reason"] == "busy"
-        assert int(exc.value.headers["Retry-After"]) > 0
-
-    def test_passes_when_no_pipeline_is_running(self):
-        svc.check_not_busy()  # no raise
-
-    def test_done_and_failed_jobs_do_not_count_as_running(self):
-        # `_jobs` keeps terminal jobs as a thin audit trail; they must not block
-        # the next run.
-        svc._jobs["a"] = {"status": "done"}
-        svc._jobs["b"] = {"status": "failed"}
-
-        svc.check_not_busy()  # no raise
+        failed.assert_called_once_with(RUN_ID, "internal_error")
+        done.assert_not_called()
+        insert.assert_not_called()

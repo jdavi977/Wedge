@@ -27,8 +27,6 @@ def _allowed_origins() -> list[str]:
 
 
 def _require_spending_keys() -> None:
-    """Fail at boot when a pipeline-running instance has no API keys.
-    """
     if settings.DEMO_READ_ONLY:
         return
     for name in SPENDING_KEY_NAMES:

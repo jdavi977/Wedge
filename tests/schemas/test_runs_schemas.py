@@ -1,7 +1,7 @@
-"""Boundary tests for app/schemas/runs.py (spec §5).
+"""Boundary tests for app/schemas/runs.py.
 
 Covers serialization round-trip + validation rules: GapItem requires ≥2
-evidence_quote_ids (PRD §7.7), Coverage.citation_ratio is bounded, spread is
+evidence_quote_ids, Coverage.citation_ratio is bounded, spread is
 1..5, RunApprove must carry at least one competitor.
 """
 from __future__ import annotations
@@ -67,7 +67,7 @@ class TestRunCreate:
             RunCreate(idea="")
 
     def test_idea_is_the_only_field(self):
-        """`target_gap` was folded into `idea` (#88, spec D5) — a run is created
+        """`target_gap` was folded into `idea` — a run is created
         from one idea string, and a stale extra key is dropped, not rejected."""
         rc = RunCreate(idea="note app", target_gap="offline sync")
         assert rc.model_dump() == {"idea": "note app"}
@@ -141,7 +141,7 @@ class TestPreflightResult:
         assert PreflightResult.model_validate(pr.model_dump()) == pr
 
     def test_no_sources_false_when_candidates_present(self):
-        # US-S1 signal (slice 2 §6): driven by candidate count, serialised out.
+        # Driven by candidate count, serialised out.
         pr = PreflightResult(
             candidates=[_competitor()],
         )
@@ -163,7 +163,7 @@ class TestPreflightResult:
         )
 
     def test_low_signal_true_below_threshold(self):
-        # 1..threshold-1 candidates → the low-signal acknowledgement band (issue #69).
+        # 1..threshold-1 candidates → the low-signal acknowledgement band.
         pr = self._pr(3)
         assert pr.low_signal is True
         assert pr.model_dump()["low_signal"] is True
@@ -175,7 +175,7 @@ class TestPreflightResult:
         assert pr.model_dump()["low_signal"] is False
 
     def test_low_signal_false_when_zero_candidates(self):
-        # 0 candidates is the US-S1 no-sources band, not low-signal — mutually exclusive.
+        # 0 candidates is the no-sources band, not low-signal — mutually exclusive.
         pr = self._pr(0)
         assert pr.low_signal is False
         assert pr.no_sources is True
@@ -183,7 +183,7 @@ class TestPreflightResult:
 
 class TestRunStatus:
     def test_lifecycle_states(self):
-        """`reported` left with the feedback + report surface (scope-down #89):
+        """`reported` left with the feedback + report surface:
         the lifecycle is pending → preflight_ready → running → done | failed."""
         assert set(get_args(RunStatus)) == {
             "pending",
@@ -253,7 +253,7 @@ class TestRunStateResponse:
         assert RunStateResponse.model_validate(rs.model_dump()) == rs
 
     def test_carries_no_idea_match(self):
-        """The idea-match stage was folded away (#88, spec A4) — a terminal
+        """The idea-match stage was folded away — a terminal
         result is gaps + quotes + coverage, with no separate match verdict."""
         rs = RunStateResponse(
             run_id="r",

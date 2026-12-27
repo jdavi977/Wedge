@@ -1,6 +1,6 @@
 """Behavior tests for `app.clients.appstore`.
 
-Wraps the iTunes RSS GET so ingestion no longer talks to `requests` directly.
+Wraps the iTunes RSS GET so the pipeline never talks to `requests` directly.
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from tests.conftest import load_fixture
 
 
 def test_itunes_search_normalizes_recorded_fixture(mocker):
-    """v2 spec §7: itunes_search returns app candidates from the iTunes Search API."""
+    """itunes_search returns app candidates from the iTunes Search API."""
     from app.clients import appstore
 
     mocker.patch.object(appstore.time, "sleep")  # don't sleep in tests

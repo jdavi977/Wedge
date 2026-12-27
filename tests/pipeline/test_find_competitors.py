@@ -1,28 +1,28 @@
-"""Orchestration tests for `app.services.preflight_service` (spec §7)."""
+"""Orchestration tests for `find_competitors`."""
 from __future__ import annotations
 
-from app.llm.preflight import GenerateQueriesResult
+from app import pipeline
+from app.pipeline import GenerateQueriesResult
 from app.schemas.runs import PreflightResult
-from app.services import preflight_service
 
 
 def _stub_pipeline(mocker, queries, apps_by_query, videos_by_query, ranked):
-    # generate_queries now returns a validated GenerateQueriesResult (§7.1); the
+    # generate_queries now returns a validated GenerateQueriesResult; the
     # stub validates the dict so the test exercises the same attribute contract.
     mocker.patch.object(
-        preflight_service, "generate_queries",
+        pipeline, "generate_queries",
         return_value=GenerateQueriesResult.model_validate(queries),
     )
     mocker.patch.object(
-        preflight_service, "itunes_search",
+        pipeline, "itunes_search",
         side_effect=lambda q: list(apps_by_query.get(q, [])),
     )
     mocker.patch.object(
-        preflight_service, "search_videos",
+        pipeline, "search_videos",
         side_effect=lambda q: list(videos_by_query.get(q, [])),
     )
     mocker.patch.object(
-        preflight_service, "rank_candidates", return_value=ranked,
+        pipeline, "rank_candidates", return_value=ranked,
     )
 
 
@@ -45,16 +45,16 @@ def test_run_returns_preflight_result_with_youtube_and_appstore_candidates(mocke
         ranked={
             "apps": [{
                 "bundle_id": "md.obsidian", "name": "Obsidian",
-                "justification": "j", "url": "https://apps.apple.com/obsidian",
+                "url": "https://apps.apple.com/obsidian",
             }],
             "videos": [{
                 "video_id": "abc", "title": "Review",
-                "justification": "j", "url": "https://www.youtube.com/watch?v=abc",
+                "url": "https://www.youtube.com/watch?v=abc",
             }],
         },
     )
 
-    result = preflight_service.run("note-taking app with better offline sync")
+    result = pipeline.find_competitors("note-taking app with better offline sync")
 
     assert isinstance(result, PreflightResult)
     sources = {c.source for c in result.candidates}
@@ -89,16 +89,16 @@ def test_run_dedupes_raw_candidates_before_ranking(mocker):
         ranked={"apps": [], "videos": []},
     )
 
-    preflight_service.run("idea")
+    pipeline.find_competitors("idea")
 
-    apps_arg = preflight_service.rank_candidates.call_args.args[1]
-    videos_arg = preflight_service.rank_candidates.call_args.args[2]
+    apps_arg = pipeline.rank_candidates.call_args.args[1]
+    videos_arg = pipeline.rank_candidates.call_args.args[2]
     assert len(apps_arg) == 1
     assert len(videos_arg) == 1
 
 
 def test_run_caps_raw_candidates_at_thirty_per_source(mocker):
-    """Spec §7 / prototype §9: bound the ranker prompt context."""
+    """Bound the ranker prompt context."""
     many_apps = [
         {
             "bundle_id": f"app.{i}", "name": f"App {i}", "genre": "g",
@@ -123,10 +123,10 @@ def test_run_caps_raw_candidates_at_thirty_per_source(mocker):
         ranked={"apps": [], "videos": []},
     )
 
-    preflight_service.run("idea")
+    pipeline.find_competitors("idea")
 
-    apps_arg = preflight_service.rank_candidates.call_args.args[1]
-    videos_arg = preflight_service.rank_candidates.call_args.args[2]
+    apps_arg = pipeline.rank_candidates.call_args.args[1]
+    videos_arg = pipeline.rank_candidates.call_args.args[2]
     assert len(apps_arg) == 30
     assert len(videos_arg) == 30
 
@@ -143,18 +143,18 @@ def test_run_drops_ranked_entries_missing_identifier_or_url(mocker):
         videos_by_query={"q": []},
         ranked={
             "apps": [
-                {"bundle_id": "ok", "name": "OK", "justification": "j", "url": "https://ok"},
-                {"bundle_id": "missing.url", "name": "X", "justification": "j", "url": ""},
-                {"bundle_id": "", "name": "no-id", "justification": "j", "url": "https://x"},
+                {"bundle_id": "ok", "name": "OK", "url": "https://ok"},
+                {"bundle_id": "missing.url", "name": "X", "url": ""},
+                {"bundle_id": "", "name": "no-id", "url": "https://x"},
             ],
             "videos": [
-                {"video_id": "v1", "title": "T", "justification": "j", "url": "https://v1"},
-                {"video_id": "v2", "title": "", "justification": "j", "url": "https://v2"},
+                {"video_id": "v1", "title": "T", "url": "https://v1"},
+                {"video_id": "v2", "title": "", "url": "https://v2"},
             ],
         },
     )
 
-    result = preflight_service.run("idea")
+    result = pipeline.find_competitors("idea")
 
     identifiers = [c.identifier for c in result.candidates]
     assert identifiers == ["ok", "v1"]

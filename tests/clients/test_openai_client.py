@@ -35,9 +35,6 @@ class TestGetOpenAIClient:
 
 
 class TestCreateChatCompletion:
-    """Transport behaviour, previously only covered incidentally by the removed
-    daily-budget accounting tests."""
-
     def _fake_client(self, content="ok"):
         client = MagicMock()
         client.chat.completions.create.return_value = MagicMock(
@@ -83,3 +80,41 @@ class TestCreateChatCompletion:
 
         kwargs = fake.chat.completions.create.call_args.kwargs
         assert kwargs["response_format"] == {"type": "json_object"}
+
+
+class TestRateLimitRetry:
+    def test_rate_limited_call_is_retried_until_it_succeeds(self, mocker):
+        """OpenAI's per-minute limit is handled by the SDK's own retries, so a
+        run of 429s must end in an answer rather than a failed source."""
+        import httpx
+        from openai import OpenAI
+
+        from app.clients import openai as openai_client
+
+        attempts = []
+
+        def _respond(request):
+            attempts.append(request)
+            if len(attempts) <= 5:
+                return httpx.Response(429, headers={"retry-after-ms": "1"}, json={})
+            return httpx.Response(200, json={
+                "id": "x", "object": "chat.completion", "created": 0, "model": "gpt-4o",
+                "choices": [{"index": 0, "finish_reason": "stop",
+                             "message": {"role": "assistant", "content": "ok"}}],
+            })
+
+        def _client(**kwargs):
+            transport = httpx.MockTransport(_respond)
+            return OpenAI(**kwargs, http_client=httpx.Client(transport=transport))
+
+        mocker.patch.object(openai_client, "OpenAI", side_effect=_client)
+        mocker.patch.object(openai_client, "keyChecker", return_value="test-key")
+        mocker.patch.object(openai_client, "_client", None)
+
+        result = openai_client.create_chat_completion(
+            messages=[{"role": "user", "content": "hi"}],
+            model="gpt-4o", temperature=0.2, max_tokens=100,
+        )
+
+        assert result == "ok"
+        assert len(attempts) == 6

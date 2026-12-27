@@ -1,4 +1,4 @@
-"""Per-source extraction service tests (issue #47 / spec §8 + §13).
+"""Per-source extraction tests.
 
 The LLM call is mocked at the module's `create_chat_completion`; we drive
 candidate pain-item sets directly to exercise the per-source engagement floor
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import inspect
 import json
-import logging
 
 import pytest
 
@@ -18,11 +17,10 @@ from app.config.constants import (
     TOKEN_ESTIMATE_CHARS_PER_TOKEN,
 )
 from app.schemas.runs import SourceMetadata
-from app.services import per_source_extraction_service as svc
-from app.services.per_source_extraction_service import extract_per_source
+from app.pipeline import extract_per_source
 from tests.conftest import load_fixture
 
-LLM_TARGET = "app.services.per_source_extraction_service.create_chat_completion"
+LLM_TARGET = "app.pipeline.create_chat_completion"
 
 
 @pytest.fixture
@@ -39,7 +37,7 @@ def _mock_llm(mocker, pain_items_payload):
 
 
 class TestSignatureIdeaBlinded:
-    """The structural guarantee from spec §13: the function physically cannot
+    """The structural guarantee: the function physically cannot
     see the `idea`. Verified by inspecting the signature so a future refactor
     that adds that parameter fails CI loudly."""
 
@@ -413,23 +411,16 @@ class TestRoutingAndPromptShape:
 
 
 class TestIdeaBlindingObservable:
-    """Spec §11 criterion 4: the constructed prompt is logged so a reviewer
-    can grep-verify it does not contain the idea string. Combined with the
-    structural signature check above, this gives belt-and-braces evidence
-    that idea-blinding holds.
-    """
-
-    def test_prompt_logged_and_does_not_contain_idea(self, fixture, mocker, caplog):
+    def test_prompt_does_not_mention_an_idea(self, fixture, mocker):
         idea = "note-taking app with better offline sync"
-        _mock_llm(mocker, [])
+        mock_call = _mock_llm(mocker, [])
 
-        with caplog.at_level(logging.INFO, logger=svc.logger.name):
-            extract_per_source(fixture["comments"], fixture["metadata"])
+        extract_per_source(fixture["comments"], fixture["metadata"])
 
-        prompt_logs = [r.getMessage() for r in caplog.records if "prompt" in r.getMessage()]
-        assert prompt_logs, "expected the constructed prompt to be logged"
-        full = "\n".join(prompt_logs)
-        assert idea not in full
+        messages = mock_call.call_args.kwargs["messages"]
+        prompt = "\n".join(m["content"] for m in messages)
+        assert "Quote pool" in prompt
+        assert idea not in prompt
 
 
 class TestDegenerateLLMOutput:

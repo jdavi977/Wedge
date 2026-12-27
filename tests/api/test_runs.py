@@ -1,6 +1,6 @@
-"""Integration tests for /runs (v2 slice 1 — spec §6, issue #46).
+"""Integration tests for /runs.
 
-Layer rule: router → idea_run_service → (mocked) supabase + preflight.
+Layer rule: router → run_service → (mocked) supabase + preflight.
 External services (Supabase, the preflight LLM/HTTP stack) are mocked at the
 service-module boundary so we exercise the real router and service wiring.
 """
@@ -62,13 +62,13 @@ def test_post_runs_inserts_row_runs_preflight_and_returns_preflight_ready(client
         }],
     )
     insert = mocker.patch(
-        "app.services.idea_run_service.insert_idea_run", return_value=pending,
+        "app.run_service.insert_idea_run", return_value=pending,
     )
     update = mocker.patch(
-        "app.services.idea_run_service.update_idea_run_preflight", return_value=ready,
+        "app.run_service.update_idea_run_preflight", return_value=ready,
     )
     mocker.patch(
-        "app.services.idea_run_service.preflight_service.run",
+        "app.run_service.find_competitors",
         return_value=_preflight(),
     )
 
@@ -94,16 +94,16 @@ def test_post_runs_inserts_row_runs_preflight_and_returns_preflight_ready(client
 
 
 def test_post_runs_ignores_a_stale_target_gap_field(client, mocker):
-    """`target_gap` folded into `idea` (#88, spec D5): the field is gone from the
+    """`target_gap` folded into `idea`: the field is gone from the
     contract, but a client still sending it must not hard-fail — Pydantic drops
     the unknown key and the run is created from `idea` alone."""
     pending = _row()
     insert = mocker.patch(
-        "app.services.idea_run_service.insert_idea_run", return_value=pending,
+        "app.run_service.insert_idea_run", return_value=pending,
     )
-    mocker.patch("app.services.idea_run_service.update_idea_run_preflight")
+    mocker.patch("app.run_service.update_idea_run_preflight")
     mocker.patch(
-        "app.services.idea_run_service.preflight_service.run",
+        "app.run_service.find_competitors",
         return_value=_preflight(),
     )
 
@@ -125,17 +125,17 @@ def test_post_runs_then_get_runs_returns_current_state(client, mocker):
         }],
     )
     mocker.patch(
-        "app.services.idea_run_service.insert_idea_run", return_value=pending,
+        "app.run_service.insert_idea_run", return_value=pending,
     )
     mocker.patch(
-        "app.services.idea_run_service.update_idea_run_preflight", return_value=ready,
+        "app.run_service.update_idea_run_preflight", return_value=ready,
     )
     mocker.patch(
-        "app.services.idea_run_service.preflight_service.run",
+        "app.run_service.find_competitors",
         return_value=_preflight(),
     )
     mocker.patch(
-        "app.services.idea_run_service.get_idea_run", return_value=ready,
+        "app.run_service.get_idea_run", return_value=ready,
     )
 
     post = client.post("/runs", json={"idea": "idea"})
@@ -151,7 +151,7 @@ def test_post_runs_then_get_runs_returns_current_state(client, mocker):
 
 def test_get_run_sets_x_robots_tag_header(client, mocker):
     mocker.patch(
-        "app.services.idea_run_service.get_idea_run",
+        "app.run_service.get_idea_run",
         return_value=_row(status_="preflight_ready"),
     )
 
@@ -163,7 +163,7 @@ def test_get_run_sets_x_robots_tag_header(client, mocker):
 
 def test_get_run_missing_id_returns_404(client, mocker):
     mocker.patch(
-        "app.services.idea_run_service.get_idea_run", return_value=None,
+        "app.run_service.get_idea_run", return_value=None,
     )
 
     response = client.get("/runs/does-not-exist")
@@ -177,10 +177,10 @@ def test_get_done_run_includes_gaps_from_gaps_table(client, mocker):
     done = _row(status_="preflight_ready")
     done["status"] = "done"
     mocker.patch(
-        "app.services.idea_run_service.get_idea_run", return_value=done,
+        "app.run_service.get_idea_run", return_value=done,
     )
     mocker.patch(
-        "app.services.idea_run_service.list_gaps_for_run",
+        "app.run_service.list_gaps_for_run",
         return_value=[{
             "gap_id": "gap_001", "run_id": done["id"], "gap": "Offline edits lost",
             "spread": 2,
@@ -202,15 +202,15 @@ def test_get_done_run_includes_gaps_from_gaps_table(client, mocker):
 
 def test_get_done_run_surfaces_partial_sources_banner(client, mocker):
     # A run that completed above the 70% threshold persists partial_sources_json;
-    # GET /runs/:id must surface it so the frontend can render the banner (#60).
+    # GET /runs/:id must surface it so the frontend can render the banner.
     done = _row(status_="done")
     done["partial_sources_json"] = {
         "failed": [{"source": "youtube", "name": "Vid 3", "reason": "RuntimeError: boom"}],
         "succeeded_count": 9,
         "total_count": 10,
     }
-    mocker.patch("app.services.idea_run_service.get_idea_run", return_value=done)
-    mocker.patch("app.services.idea_run_service.list_gaps_for_run", return_value=[])
+    mocker.patch("app.run_service.get_idea_run", return_value=done)
+    mocker.patch("app.run_service.list_gaps_for_run", return_value=[])
 
     response = client.get(f"/runs/{done['id']}")
 
@@ -223,10 +223,10 @@ def test_get_done_run_surfaces_partial_sources_banner(client, mocker):
 
 def test_get_preflight_run_does_not_query_gaps(client, mocker):
     mocker.patch(
-        "app.services.idea_run_service.get_idea_run",
+        "app.run_service.get_idea_run",
         return_value=_row(status_="preflight_ready"),
     )
-    gaps = mocker.patch("app.services.idea_run_service.list_gaps_for_run")
+    gaps = mocker.patch("app.run_service.list_gaps_for_run")
 
     response = client.get("/runs/11111111-1111-1111-1111-111111111111")
 
@@ -237,7 +237,7 @@ def test_get_preflight_run_does_not_query_gaps(client, mocker):
 
 def test_list_runs_returns_done_feed(client, mocker):
     list_done = mocker.patch(
-        "app.services.idea_run_service.list_done_idea_runs",
+        "app.run_service.list_done_idea_runs",
         return_value=[
             {"id": "r1", "idea": "first idea", "updated_at": "2026-05-28T09:00:00+00:00"},
             {"id": "r2", "idea": "second idea", "updated_at": "2026-05-27T09:00:00+00:00"},
@@ -260,7 +260,7 @@ def test_list_runs_returns_done_feed(client, mocker):
 
 def test_list_runs_empty_until_pipeline_lands(client, mocker):
     mocker.patch(
-        "app.services.idea_run_service.list_done_idea_runs", return_value=[],
+        "app.run_service.list_done_idea_runs", return_value=[],
     )
 
     response = client.get("/runs")
@@ -280,7 +280,7 @@ def _competitor_body() -> dict:
 
 def _candidates(n: int) -> list[dict]:
     """Build *n* pre-flight candidate rows for `competitors_json` — the pool the
-    low-signal gate (issue #69) counts to decide whether an ack is required."""
+    low-signal gate counts to decide whether an ack is required."""
     return [{**_competitor_body(), "identifier": f"c{i}"} for i in range(n)]
 
 
@@ -292,12 +292,12 @@ def test_approve_validates_body_requires_competitors(client):
 
 def test_approve_happy_path_returns_running_and_enqueues(client, mocker):
     mocker.patch(
-        "app.services.run_pipeline_service.get_idea_run",
+        "app.run_service.get_idea_run",
         return_value=_row(status_="preflight_ready", competitors=_candidates(5)),
     )
-    mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
+    mocker.patch("app.run_service.update_idea_run_running")
     # Stub the background task so the pipeline doesn't actually run under TestClient.
-    pipeline = mocker.patch("app.services.run_pipeline_service.run_pipeline")
+    pipeline = mocker.patch("app.run_service.run_pipeline")
 
     response = client.post(
         "/runs/11111111-1111-1111-1111-111111111111/approve",
@@ -315,10 +315,10 @@ def test_approve_happy_path_returns_running_and_enqueues(client, mocker):
 def test_approve_below_threshold_without_ack_returns_400(client, mocker):
     # Fewer than LOW_SIGNAL_CANDIDATE_THRESHOLD pre-flight candidates → ack required.
     mocker.patch(
-        "app.services.run_pipeline_service.get_idea_run",
+        "app.run_service.get_idea_run",
         return_value=_row(status_="preflight_ready", competitors=_candidates(2)),
     )
-    running = mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
+    running = mocker.patch("app.run_service.update_idea_run_running")
 
     response = client.post(
         "/runs/11111111-1111-1111-1111-111111111111/approve",
@@ -331,11 +331,11 @@ def test_approve_below_threshold_without_ack_returns_400(client, mocker):
 
 def test_approve_below_threshold_with_ack_proceeds(client, mocker):
     mocker.patch(
-        "app.services.run_pipeline_service.get_idea_run",
+        "app.run_service.get_idea_run",
         return_value=_row(status_="preflight_ready", competitors=_candidates(2)),
     )
-    mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
-    mocker.patch("app.services.run_pipeline_service.run_pipeline")
+    mocker.patch("app.run_service.update_idea_run_running")
+    mocker.patch("app.run_service.run_pipeline")
 
     response = client.post(
         "/runs/11111111-1111-1111-1111-111111111111/approve",
@@ -349,11 +349,11 @@ def test_approve_below_threshold_with_ack_proceeds(client, mocker):
 def test_approve_at_threshold_proceeds_without_ack(client, mocker):
     # >= threshold candidates approve freely even when the LLM graded the run "low".
     mocker.patch(
-        "app.services.run_pipeline_service.get_idea_run",
+        "app.run_service.get_idea_run",
         return_value=_row(status_="preflight_ready", competitors=_candidates(4)),
     )
-    mocker.patch("app.services.run_pipeline_service.update_idea_run_running")
-    mocker.patch("app.services.run_pipeline_service.run_pipeline")
+    mocker.patch("app.run_service.update_idea_run_running")
+    mocker.patch("app.run_service.run_pipeline")
 
     response = client.post(
         "/runs/11111111-1111-1111-1111-111111111111/approve",
@@ -366,7 +366,7 @@ def test_approve_at_threshold_proceeds_without_ack(client, mocker):
 
 def test_approve_wrong_status_returns_409(client, mocker):
     mocker.patch(
-        "app.services.run_pipeline_service.get_idea_run",
+        "app.run_service.get_idea_run",
         return_value=_row(status_="done"),
     )
 
@@ -380,7 +380,7 @@ def test_approve_wrong_status_returns_409(client, mocker):
 
 def test_approve_missing_run_returns_404(client, mocker):
     mocker.patch(
-        "app.services.run_pipeline_service.get_idea_run", return_value=None,
+        "app.run_service.get_idea_run", return_value=None,
     )
 
     response = client.post(
@@ -391,24 +391,24 @@ def test_approve_missing_run_returns_404(client, mocker):
     assert response.status_code == 404
 
 
-# --- abuse / cost guards on POST /runs (slice 2 §6, issue #59) ---------------
+# --- busy guard on POST /runs ------------------------------------------------
 
 
 def _mock_create_run_success(mocker):
-    """Wire idea_run_service.create_run to succeed so guards are the only gate."""
+    """Wire run_service.create_run to succeed so guards are the only gate."""
     pending = _row()
     ready = _row(status_="preflight_ready")
-    mocker.patch("app.services.idea_run_service.insert_idea_run", return_value=pending)
-    mocker.patch("app.services.idea_run_service.update_idea_run_preflight",
+    mocker.patch("app.run_service.insert_idea_run", return_value=pending)
+    mocker.patch("app.run_service.update_idea_run_preflight",
                  return_value=ready)
-    mocker.patch("app.services.idea_run_service.preflight_service.run",
+    mocker.patch("app.run_service.find_competitors",
                  return_value=_preflight())
 
 
 def test_post_runs_busy_429_when_a_pipeline_is_running(client, mocker):
-    from app.services import run_pipeline_service
+    from app import run_service
 
-    run_pipeline_service._jobs["other-run"] = {"status": "running"}
+    run_service._live_runs.add("other-run")
 
     response = client.post("/runs", json={"idea": "x"})
 
@@ -445,8 +445,8 @@ def read_only(mocker):
 def test_post_runs_forbidden_in_read_only_mode(client, mocker, read_only):
     # The point of the gate is that it costs nothing: assert not just the 403 but
     # that neither the row insert nor the pre-flight LLM call was reached.
-    insert = mocker.patch("app.services.idea_run_service.insert_idea_run")
-    preflight = mocker.patch("app.services.idea_run_service.preflight_service.run")
+    insert = mocker.patch("app.run_service.insert_idea_run")
+    preflight = mocker.patch("app.run_service.find_competitors")
 
     response = client.post("/runs", json={"idea": "note-taking app"})
 
@@ -456,8 +456,8 @@ def test_post_runs_forbidden_in_read_only_mode(client, mocker, read_only):
 
 
 def test_approve_forbidden_in_read_only_mode(client, mocker, read_only):
-    read = mocker.patch("app.services.run_pipeline_service.get_idea_run")
-    pipeline = mocker.patch("app.services.run_pipeline_service.run_pipeline")
+    read = mocker.patch("app.run_service.get_idea_run")
+    pipeline = mocker.patch("app.run_service.run_pipeline")
 
     response = client.post(
         "/runs/11111111-1111-1111-1111-111111111111/approve",
@@ -477,13 +477,13 @@ def test_reads_are_unaffected_by_read_only_mode(client, mocker, read_only):
     """
     done = _row(status_="done")
     mocker.patch(
-        "app.services.idea_run_service.list_done_idea_runs",
+        "app.run_service.list_done_idea_runs",
         return_value=[
             {"id": "r1", "idea": "first idea", "updated_at": "2026-05-28T09:00:00+00:00"},
         ],
     )
-    mocker.patch("app.services.idea_run_service.get_idea_run", return_value=done)
-    mocker.patch("app.services.idea_run_service.list_gaps_for_run", return_value=[])
+    mocker.patch("app.run_service.get_idea_run", return_value=done)
+    mocker.patch("app.run_service.list_gaps_for_run", return_value=[])
 
     assert client.get("/").status_code == 200
 

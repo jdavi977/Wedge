@@ -1,7 +1,7 @@
 """Shared fixtures for the test suite.
 
 External services (YouTube Data API, iTunes RSS, OpenAI, Supabase) are mocked
-at their call sites. Pure modules (preprocessing, schemas) run for real —
+at their call sites. Pure modules (redact, schemas) run for real —
 mocking deterministic functions tests nothing.
 """
 from __future__ import annotations
@@ -20,21 +20,17 @@ def load_fixture(name: str):
 
 @pytest.fixture(autouse=True)
 def _reset_guard_state():
-    """Isolate the in-process job registry between tests.
+    """Isolate the set of live runs between tests.
 
-    `_jobs` is a module-level singleton backing the single-active-run guard;
+    `_live_runs` is a module-level singleton backing the single-active-run guard;
     without a reset it leaks across tests and makes the `429 busy` assertions
-    order-dependent. The per-IP rate-limit buckets and daily OpenAI spend total
-    that this fixture also used to clear were removed with those guards.
+    order-dependent.
     """
-    from app.services import run_pipeline_service
+    from app import run_service
 
-    def _clear():
-        run_pipeline_service._jobs.clear()
-
-    _clear()
+    run_service._live_runs.clear()
     yield
-    _clear()
+    run_service._live_runs.clear()
 
 
 @pytest.fixture(autouse=True)

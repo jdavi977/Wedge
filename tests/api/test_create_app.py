@@ -1,6 +1,6 @@
 """Contract tests for the `create_app()` factory.
 
-Slice 3 (issue #72) tears down the v1 surface: the factory mounts only the
+The factory mounts only the
 health and runs routers. These tests pin that contract — the v2 run-lifecycle
 endpoints exist, `GET /` is a tiny static health payload, and every retired v1
 endpoint 404s.
@@ -35,7 +35,7 @@ def test_create_app_registers_only_v2_routes():
     assert ("/runs/{run_id}/approve", "POST") in routes
     v1_paths = {"/analyze/youtube", "/analyze/appStore", "/get/homePage", "/data/send", "/insights/similar"}
     assert v1_paths.isdisjoint({path for path, _ in routes})
-    # The feedback + report surface left in the scope-down (issue #89).
+    # The feedback and report endpoints were removed.
     scoped_out_paths = {"/runs/{run_id}/feedback", "/runs/{run_id}/report"}
     assert scoped_out_paths.isdisjoint({path for path, _ in routes})
 
@@ -84,7 +84,7 @@ def test_retired_v1_endpoints_return_404(client, method, path):
     ],
 )
 def test_removed_feedback_and_report_endpoints_return_404(client, path):
-    """The feedback + report surface was cut in the scope-down (issue #89)."""
+    """The feedback and report endpoints were removed."""
     response = client.post(path, json={"reason": "spam", "direction": "continue"})
     assert response.status_code == 404
 
@@ -125,7 +125,7 @@ def test_cors_falls_back_when_the_env_var_is_blank(monkeypatch):
 
 
 def test_cors_still_exposes_the_rate_limit_headers(monkeypatch):
-    """The New Run page reads these to render 429s (spec 9.3, issue #64)."""
+    """The New Run page reads these to render 429s."""
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://trend.vercel.app")
     app = create_app()
 
