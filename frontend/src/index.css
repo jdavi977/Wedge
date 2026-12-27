@@ -1,9 +1,3 @@
-/* Global base for the v2.2 shell. Ported from the `Trend v2.2.html` prototype's
- * inline <style> block: reset, body type, selection and scrollbar treatment.
- * Everything colour/size related is a `--tie-*` token (tokens.css) — the v1
- * palette (--ink-*, --accent, --surface-*) left with the legacy pages.
- */
-
 *,
 *::before,
 *::after {

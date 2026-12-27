@@ -1,28 +1,4 @@
-/* Run Status / Result — stable view of one run, polled live. Spec §10 / issue #52.
- *
- * Opened after a run is approved (status `running`). Polls `GET /runs/:id`
- * every 5s while the run is non-terminal (pending / running / preflight_ready)
- * and stops once `done` or `failed`. Three render states:
- *   - running  → per-source progress shell (prototype pages-running.jsx)
- *   - done     → editorial report: coverage, then ranked gaps as scannable
- *                claim cards (title, spread, citations, surfaced-in) with the
- *                verbatim quotes behind a per-gap disclosure
- *                (prototype pages-result.jsx, "editorial" variant)
- *   - failed   → failure_reason surfaced (never a silent blank)
- *
- * Page-level component owns all state and is the only thing that talks to the
- * backend (frontend/CONTEXT.md). Quotes arrive as a { quote_id: Quote } map and
- * are looked up per gap via evidence_quote_ids.
- *
- * The run id comes from the /runs/:id route (ADR 2026-06-01 / issue #58), so a
- * pasted URL loads the run directly in a fresh tab (US-4, US-5).
- *
- * Dropped from the prototype, deliberately: the thumbs-up ("new to me")
- * control, the direction prompt and the "Report this run" dialog all belonged
- * to the feedback + report surface removed in the scope-down (issue #89) — the
- * Result page is read-only. `target_gap` and its match card went the same way
- * (issue #76). The per-gap `summary` paragraph has no field in `GapItem`.
- */
+/* One run: polls while it is in progress, then shows the result or the failure. */
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
@@ -41,10 +17,9 @@ import {
 import { absoluteTime, sourceColor, sourceColorFromToken, sourceLabel } from "./format";
 
 const API_BASE = import.meta.env.VITE_API_BASE;
-const POLL_MS = 5000; // spec open question #1 — confirmed 5s.
+const POLL_MS = 5000;
 
-// Human-readable copy per `failure_reason` enum (slice 2 §5.3 / §9.2). Never
-// surface the raw enum string — each terminal cause gets a clear explanation.
+// What to show for each failure_reason.
 const FAILURE_COPY = {
   server_restart: {
     title: "This run was interrupted.",
@@ -63,10 +38,8 @@ const FAILURE_COPY = {
   },
 };
 
-// The platforms the colour key names, in the order the legend lists them.
 const LEGEND_SOURCES = ["appstore", "youtube"];
 
-// Non-terminal lifecycle states keep the poll alive; `done`/`failed` stop it.
 const POLLING_STATES = new Set(["pending", "preflight_ready", "running"]);
 
 async function readError(res) {
@@ -114,8 +87,7 @@ export default function RunResult() {
         }
       } catch (err) {
         if (!active) return;
-        // Transient fetch failure — surface it but keep trying so a brief
-        // backend blip doesn't strand a running page.
+        // Keep polling, so a brief outage does not strand the page.
         setError(err?.message || "Lost contact with the engine. Retrying…");
         setLoading(false);
         timer = setTimeout(poll, POLL_MS);
@@ -172,15 +144,7 @@ function Shell({ eyebrow, title, sub, children }) {
 }
 
 // ── Running ────────────────────────────────────────────────────
-/* The prototype animated each source through queued → ingesting → … → done.
- * The real pipeline tracks no per-stage progress — its in-memory job registry
- * holds only running/done/failed (app/services/run_pipeline_service.py) — so
- * there is no honest per-source percentage to render. The layout is kept — the
- * source list, the synthesis card, the failure-policy note — but the motion is
- * indeterminate: a travelling bar and a live badge per source, no fake numbers.
- * Wiring real progress means tracking a stage and exposing it on
- * `RunStateResponse`.
- */
+// The API reports no per-source progress, so this shows activity, not percentages.
 function RunningState({ run, error }) {
   const competitors = useMemo(() => run.competitors ?? [], [run.competitors]);
   const total = competitors.length;
@@ -364,8 +328,6 @@ function SidePanel({ title, badge, muted, children }) {
 
 // ── Failed ─────────────────────────────────────────────────────
 function FailedState({ run, onNewRun }) {
-  // Map the structured failure_reason to humane copy; fall back gracefully for
-  // any reason the frontend doesn't yet know about (never show the raw enum).
   const copy = FAILURE_COPY[run.failure_reason] ?? {
     title: "This run didn’t finish.",
     message: "The run failed before it could produce results. Start a new run to try again.",
@@ -392,14 +354,11 @@ function FailedState({ run, onNewRun }) {
 
 // ── Done — the editorial report ────────────────────────────────
 function DoneState({ run, onNewRun }) {
-  // Memoised because the `?? []` / `?? {}` defaults would otherwise be a fresh
-  // value each render and re-run every memo downstream of them.
+  // Memoised so the empty defaults are not new values on every render.
   const gaps = useMemo(() => run.gaps ?? [], [run.gaps]);
   const quotes = useMemo(() => run.quotes ?? {}, [run.quotes]);
 
-  // Quotes carry `source_id`, which the pipeline sets to the competitor's
-  // `identifier` (run_pipeline_service.py). Resolving it here gives every quote
-  // the competitor name in its caption instead of an opaque id.
+  // A quote's `source_id` is its competitor's `identifier`.
   const competitors = useMemo(() => run.competitors ?? [], [run.competitors]);
   const sourceNames = useMemo(() => {
     const map = {};
@@ -409,9 +368,7 @@ function DoneState({ run, onNewRun }) {
     return map;
   }, [competitors]);
 
-  // `competitors_present` arrives as "<source>:<identifier>" tokens
-  // (e.g. "youtube:qjeCeznj77s"). Show the competitor's name instead, falling
-  // back to the raw token if the id isn't in this run's competitor list.
+  // Tokens look like "youtube:qjeCeznj77s". Unknown ones are shown as they are.
   const namedCompetitor = (token) => {
     const id = typeof token === "string" ? token.slice(token.indexOf(":") + 1) : token;
     return sourceNames[id] ?? sourceNames[token] ?? token;
@@ -475,8 +432,7 @@ function ResultHeader({ run }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: ".8rem", color: "var(--tie-fg-3)", flexWrap: "wrap" }}>
           <span style={{ fontWeight: 600, letterSpacing: ".05em", textTransform: "uppercase" }}>Run result</span>
           <span aria-hidden="true">·</span>
-          {/* `RunStateResponse` has no completed_at; on a terminal run updated_at
-              is the moment it finished. */}
+          {/* For a finished run, updated_at is when it finished. */}
           <span>{absoluteTime(run.updated_at)}</span>
         </div>
       </div>
@@ -524,8 +480,6 @@ function CoverageStrip({ run }) {
   );
 }
 
-// The coverage sentence PRD §7.8 asks for in words, not just as tiles: a low
-// citation ratio is the reader's cue that most of the pool went unused.
 function CoverageLine({ coverage }) {
   const { quotes_retrieved = 0, quotes_cited = 0, citation_ratio = 0 } = coverage;
   const pct = Math.round((citation_ratio ?? 0) * 100);
@@ -614,18 +568,12 @@ function GapArticle({ gap, index, quotes, sourceNames, competitorCount, nameFor 
         nameFor={nameFor}
       />
 
-      {/* Quotes sit behind a per-gap disclosure so the list scans as claims
-          first — spread, citations and the platforms are visible without
-          expanding, and the grounding is one click away. Collapsed by default;
-          each gap opens independently. */}
       {cited.length > 0 && <QuoteDisclosure quotes={cited} sourceNames={sourceNames} gapId={gap.gap_id} />}
     </article>
   );
 }
 
-// The evidence drawer. Closed, it still names how much evidence is behind the
-// claim; open, it renders the same verbatim `QuoteBlock`s that used to sit
-// inline. Kept local to this page — a one-off, not a shared atom.
+// Quotes are collapsed so the list of gaps stays easy to scan.
 function QuoteDisclosure({ quotes, sourceNames, gapId }) {
   const [open, setOpen] = useState(false);
   const panelId = `quotes-${gapId}`;
@@ -704,9 +652,6 @@ function GapMetadata({ gap, citationCount, competitorCount, present, nameFor }) 
         label="Spread"
         value={competitorCount ? `${gap.spread} of ${competitorCount}` : `${gap.spread}`}
       />
-      {/* Citations are the strength signal now that severity/frequency are gone:
-          2 citations is visibly weaker than 12 and the reader has to see which
-          they're looking at (PRD §7.8). */}
       <MetaCell label="Citations" value={`${citationCount}`} />
       {present.length > 0 && (
         <MetaCellWrap label="Surfaced in">
@@ -723,10 +668,6 @@ function GapMetadata({ gap, citationCount, competitorCount, present, nameFor }) 
   );
 }
 
-/* The colour key for everything below it: App Store blue, YouTube red. Stated
- * once, on the Findings rule, rather than per gap — the source name is still
- * spelled out on every quote, so this only names the hues (frontend/CONTEXT.md).
- */
 function SourceLegend() {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>

@@ -1,25 +1,7 @@
-/* All Runs — every completed run in the database. Spec §9.4 / issue #64.
+/* All Runs: every completed run, newest first.
  *
- * There are no accounts (PRD §5), so there is nothing to scope this list to:
- * the page renders the public `GET /runs` feed as-is. It replaces the earlier
- * "My Runs" page, which filtered the same feed against run ids collected in
- * localStorage at submit time — a filter that hid runs started in any other
- * browser, and one the database was never behind.
- *
- * Rebuilt on the v2.2 design (prototype pages-myruns.jsx): a bordered list of
- * rows, newest first.
- *
- * Paging is server-side, over the feed's `before` cursor: each page asks for
- * PAGE_SIZE + 1 rows older than the last row of the previous page, keeps
- * PAGE_SIZE of them, and uses the extra row only to decide whether "Next" is
- * live. Pages already fetched are kept in state so "Previous" is a step back
- * through them rather than a refetch. (The old client-side paging existed
- * because the localStorage filter made a backend page an unknown number of
- * visible rows; with no filter the cursor is exact, and the list is no longer
- * capped at a single fetch window.)
- *
- * Page-level component owns all state and is the only thing that talks to the
- * backend (frontend/CONTEXT.md).
+ * Each page asks for one extra row, which only tells us whether "Next" is
+ * available. Fetched pages are kept, so "Previous" needs no refetch.
  */
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -40,8 +22,7 @@ async function readError(res) {
   return detail || `Request failed (${res.status}).`;
 }
 
-// One feed page. `before` is the previous page's oldest `completed_at`, or null
-// for the first page. Returns the rows plus whether an older page exists.
+// One feed page. `before` is the oldest `completed_at` of the previous page.
 async function fetchPage(before) {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE + 1) });
   if (before) params.set("before", before);
@@ -57,7 +38,7 @@ export default function AllRuns() {
   const onNewRun = () => navigate("/runs/new");
   const onOpenRun = (runId) => navigate(`/runs/${runId}`);
 
-  // Every page fetched so far, in order; `page` indexes into it.
+  // Pages fetched so far; `page` indexes into it.
   const [pages, setPages] = useState([]);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -86,7 +67,6 @@ export default function AllRuns() {
   const pageRuns = pages[page] ?? [];
 
   async function onNext() {
-    // Already fetched — stepping forward through history costs nothing.
     if (page + 1 < pages.length) {
       setPage(page + 1);
       return;
@@ -97,7 +77,7 @@ export default function AllRuns() {
     setError("");
     try {
       const { rows, hasMore: more } = await fetchPage(oldest.completed_at);
-      // An empty page means the tail moved under us; stay put and drop "Next".
+      // The older rows are gone; stay here and drop "Next".
       if (rows.length === 0) {
         setHasMore(false);
         return;
@@ -115,7 +95,6 @@ export default function AllRuns() {
   function onPrev() {
     if (page === 0) return;
     setPage(page - 1);
-    // Anywhere newer than the newest page fetched, so an older page always exists.
     setHasMore(true);
   }
 
@@ -183,8 +162,7 @@ export default function AllRuns() {
   );
 }
 
-// Prev/next over the cursor-paged feed. The total is unknown — the backend
-// hands out a window at a time — so the counter reports the range, not "of N".
+// The API gives no total, so this shows a range rather than "of N".
 function Pager({ page, first, last, busy, hasPrev, hasNext, onPrev, onNext }) {
   return (
     <div
@@ -255,8 +233,6 @@ function RunRow({ run, onOpen, divider }) {
   );
 }
 
-// The feed only carries completed runs, so an empty list means nothing anywhere
-// has reached `done` yet — an in-flight run is invisible here.
 function EmptyRuns({ onNewRun }) {
   return (
     <div

@@ -8,17 +8,10 @@ import NewRun from "./NewRun";
 import RunResult from "./RunResult";
 import AllRuns from "./AllRuns";
 
-/* App shell for the v2.2 design: sticky header, page area, footer.
- *
- * Replaces the slice-1 fixed sidebar. Routing is unchanged — real client-side
- * routing via react-router-dom (ADR 2026-06-01 / issue #58); only the chrome
- * around <Routes> moved.
- */
 function App() {
   const { pathname } = useLocation();
 
-  // Each page is its own document; land at the top of it, not wherever the
-  // previous page was scrolled to.
+  // Start each page at the top.
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [pathname]);
@@ -31,8 +24,6 @@ function App() {
         <Routes>
           <Route path="/" element={<HomeV2 />} />
           <Route path="/runs/new" element={<NewRun />} />
-          {/* Static `/runs/all` outranks `/runs/:id` in react-router's match
-              ranking, so All Runs resolves before the dynamic run route. */}
           <Route path="/runs/all" element={<AllRuns />} />
           <Route path="/runs/:id" element={<RunResult />} />
         </Routes>

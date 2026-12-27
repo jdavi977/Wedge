@@ -1,9 +1,3 @@
-/* Site footer — what the product is, and the run links again.
- *
- * Ported from the v2.2 prototype chrome.jsx. The blurb carries the framing the
- * whole product rests on ("decision support — not a verdict", PRD §7.6), so it
- * stays on every page rather than only the result.
- */
 import { Link } from "react-router-dom";
 import { LogoMark } from "./atoms";
 

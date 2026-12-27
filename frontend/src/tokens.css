@@ -1,16 +1,10 @@
-/* Wedge v2 — design tokens + layout utilities.
- * Ported from the v2.2 prototype (~/Downloads/Trend v2.2/tokens.css + the
- * shared layout/keyframe utilities from its index HTML). The --tie-* custom
- * properties and .tie-* helpers are the shared design system for every v2
- * page; reuse them instead of ad-hoc hex values (frontend/CONTEXT.md).
- */
+/* Design tokens and shared layout classes. */
 
 :root {
   /* ── Foreground / text ── */
   --tie-fg-1: #1a1a1a;       /* primary text, headings */
   --tie-fg-2: #4a4a4a;       /* secondary text, body */
   --tie-fg-3: #6b6b6b;       /* muted/subtitle text */
-  --tie-fg-placeholder: #9ca3af;
 
   /* ── Backgrounds / surfaces ── */
   --tie-bg: #ffffff;
@@ -18,7 +12,6 @@
   --tie-surface-soft: #fafafa;
   --tie-surface-hover: #f5f5f5;
   --tie-surface-muted: #f0f0f0;
-  --tie-placeholder: #e8e8e8;
 
   /* ── Borders / dividers ── */
   --tie-border: #e5e5e5;
@@ -29,7 +22,6 @@
 
   /* ── Accent (brand indigo) ── */
   --tie-accent: #6366f1;
-  --tie-accent-deep: #4338ca;
   --tie-accent-shadow: rgba(79, 70, 229, 0.35);
   --tie-accent-shadow-hover: rgba(79, 70, 229, 0.45);
   --tie-accent-focus-ring: rgba(99, 102, 241, 0.2);
@@ -48,8 +40,6 @@
 
   /* ── Shadows / elevation ── */
   --tie-shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
-  --tie-shadow-item: 0 1px 4px rgba(0, 0, 0, 0.06);
-  --tie-shadow-active: 0 2px 8px rgba(0, 0, 0, 0.15);
   --tie-shadow-cta: 0 10px 24px var(--tie-accent-shadow);
   --tie-shadow-cta-hover: 0 12px 28px var(--tie-accent-shadow-hover);
 
@@ -58,25 +48,18 @@
   --tie-radius-sm: 8px;
   --tie-radius-md: 12px;
   --tie-radius-lg: 14px;
-  --tie-radius-xl: 16px;
   --tie-radius-pill: 999px;
 
   /* ── Type ── */
   --tie-font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
-  /* Verbatim quotes only. Setting evidence in serif is what makes a quote read
-     as a quote rather than as more UI chrome (v2.2 design, QuoteBlock). */
+  /* Quotes only. */
   --tie-font-serif: "Newsreader", Georgia, "Times New Roman", serif;
-  --tie-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --tie-fs-hero: clamp(2rem, 5vw, 2.75rem);
-  --tie-fs-h2: 1.75rem;
   --tie-fs-h3: 1.5rem;
-  --tie-fs-h4: 1.25rem;
   --tie-fs-body-lg: 1.15rem;
   --tie-fs-body: 1rem;
-  --tie-fs-body-sm: 0.95rem;
-  --tie-fs-caption: 0.875rem;
   --tie-fs-micro: 0.85rem;
 
   --tie-fw-regular: 400;
@@ -85,27 +68,13 @@
   --tie-fw-bold: 700;
 
   --tie-lh-tight: 1.2;
-  --tie-lh-snug: 1.4;
   --tie-lh-base: 1.5;
   --tie-lh-loose: 1.6;
 
   --tie-tracking-tight: -0.02em;
 
-  /* ── Spacing scale ── */
-  --tie-space-1: 0.25rem;
-  --tie-space-2: 0.5rem;
-  --tie-space-3: 0.75rem;
-  --tie-space-4: 1rem;
-  --tie-space-5: 1.25rem;
-  --tie-space-6: 1.5rem;
-  --tie-space-8: 2rem;
-  --tie-space-10: 2.5rem;
-  --tie-space-12: 3rem;
-  --tie-space-16: 4rem;
-
   /* ── Transitions ── */
   --tie-ease: 0.2s ease;
-  --tie-ease-fast: 0.12s ease;
 }
 
 /* ── Page layout helpers ─────────────────────────────────── */
@@ -148,6 +117,4 @@
 @keyframes tie-spin { to { transform: rotate(360deg); } }
 @keyframes tie-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes tie-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-/* Indeterminate sweep — the backend reports no per-source percentage, so the
-   running page animates a travelling bar rather than inventing progress. */
 @keyframes tie-bar { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
