@@ -34,7 +34,7 @@ The [live demo](https://trend-insight-engine.vercel.app) is read-only: you can b
 | Data     | Supabase (PostgreSQL)                                    |
 | Sources  | YouTube Data API, iTunes Search and RSS reviews          |
 | Testing  | pytest                                                   |
-| Tooling  | GitHub Actions, ESLint, Docker                           |
+| Tooling  | GitHub Actions, ESLint                                   |
 | Hosting  | Vercel (frontend), Render (API), Supabase (database)     |
 
 ## Architecture
