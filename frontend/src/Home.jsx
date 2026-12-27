@@ -9,24 +9,13 @@ import {
   ErrorBanner,
   MetricCell,
 } from "./components/atoms";
+import { API_BASE, readError } from "./api";
 import { relativeTime } from "./format";
 
-const API_BASE = import.meta.env.VITE_API_BASE;
 const FEED_LIMIT = 5;
 const REPO_URL = "https://github.com/jdavi977/Trend-Insight-Engine";
 
-async function readError(res) {
-  let detail = "";
-  try {
-    const body = await res.json();
-    detail = typeof body?.detail === "string" ? body.detail : JSON.stringify(body?.detail ?? body);
-  } catch {
-    detail = res.statusText;
-  }
-  return detail || `Request failed (${res.status}).`;
-}
-
-export default function HomeV2() {
+export default function Home() {
   const navigate = useNavigate();
   const onNewRun = () => navigate("/runs/new");
   const onOpenRun = (runId) => navigate(`/runs/${runId}`);
