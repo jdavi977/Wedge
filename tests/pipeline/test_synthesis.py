@@ -1,7 +1,6 @@
 """Synthesis stage tests — grounding contract + coverage maths.
 
-Spec: planning/specs/v2-slice-1-end-to-end_spec.md §5 (grounding rules), §8.
-The LLM call is mocked at app.llm.synthesis.create_chat_completion; we drive
+The LLM call is mocked at app.pipeline.create_chat_completion; we drive
 candidate sets directly to exercise the validator and coverage paths.
 """
 from __future__ import annotations
@@ -10,12 +9,11 @@ import json
 
 import pytest
 
-from app.llm.synthesis import synthesize
+from app.pipeline import synthesize
 from app.schemas.runs import PainItem, Quote
 from tests.conftest import load_fixture
 
-MOCK_TARGET = "app.llm.synthesis.create_chat_completion"
-RESOLVE_TARGET = "app.llm.synthesis.resolve"
+MOCK_TARGET = "app.pipeline.create_chat_completion"
 
 
 @pytest.fixture
@@ -178,8 +176,8 @@ class TestRoutingAndPromptShape:
         assert kwargs["max_tokens"] == 6000
         assert kwargs["response_format"] == {"type": "json_object"}
 
-    def test_user_message_includes_idea_and_every_quote_id(self, pool, mocker):
-        """Synthesis runs on `idea` alone (#88, spec §9 Q1) — the folded-away
+    def test_user_message_includes_idea_and_every_cited_quote_id(self, pool, mocker):
+        """Synthesis runs on `idea` alone — the removed
         `target_gap` no longer reaches the prompt."""
         mock_call = mocker.patch(
             MOCK_TARGET,
@@ -192,8 +190,149 @@ class TestRoutingAndPromptShape:
         assert "idea:" in user_msg
         assert pool["idea"] in user_msg
         assert "target_gap" not in user_msg
-        for q in pool["quotes"]:
-            assert q.quote_id in user_msg
+        for p in pool["pain_items"]:
+            for qid in p.quote_ids:
+                assert qid in user_msg
+
+
+class TestPromptPoolIsPainCitedQuotes:
+    """Only quotes a pain item cites reach the synthesis prompt.
+
+    Sending the whole cross-source pool made the prompt grow with every source
+    until one request outgrew the org's 30k TPM limit on its own
+    (`Request too large`, 2026-09-10). The per-source stage has already chosen
+    the evidence behind each pain item, so the uncited remainder is noise.
+    """
+
+    # Fixture quotes no pain item cites.
+    UNCITED = ["q04", "q08", "q15", "q16", "q21"]
+
+    def test_uncited_quotes_are_not_sent(self, pool, mocker):
+        mock_call = mocker.patch(MOCK_TARGET, return_value=json.dumps({"gaps": []}))
+
+        synthesize(**pool)
+
+        user_msg = mock_call.call_args.kwargs["messages"][1]["content"]
+        for qid in self.UNCITED:
+            assert qid not in user_msg
+        assert "Quote pool (16 quotes)" in user_msg
+
+    def test_gap_citing_an_unsent_quote_is_rejected(self, pool, mocker):
+        """q04 is a real quote, but the model never saw it — citing it is a
+        hallucination that happens to collide, so the gap must be dropped."""
+        _mock_llm(mocker, [
+            {"gap": "Cites an unsent quote", "evidence_quote_ids": ["q01", "q04"]},
+            {"gap": "Cites sent quotes", "evidence_quote_ids": ["q01", "q05"]},
+        ])
+
+        gaps, _ = synthesize(**pool)
+
+        assert [g.gap for g in gaps] == ["Cites sent quotes"]
+
+    def test_coverage_still_counts_the_full_retrieved_pool(self, pool, mocker):
+        _mock_llm(mocker, [
+            {"gap": "g", "evidence_quote_ids": ["q01", "q05"]},
+        ])
+
+        _, coverage = synthesize(**pool)
+
+        assert coverage.quotes_retrieved == 21
+        assert coverage.citation_ratio == pytest.approx(2 / 21)
+
+    def test_no_pain_items_skips_the_llm_call(self, pool, mocker):
+        mock_call = mocker.patch(MOCK_TARGET)
+
+        gaps, coverage = synthesize(pool["idea"], pool["quotes"], [])
+
+        mock_call.assert_not_called()
+        assert gaps == []
+        assert coverage.quotes_retrieved == 21
+        assert coverage.quotes_cited == 0
+
+
+class TestPromptTokenBudget:
+    """The synthesis prompt is held to SYNTHESIS_PROMPT_TOKEN_BUDGET.
+
+    A 15-source run requested 32,431 tokens in one call and was rejected as
+    `Request too large` (2026-09-11) — waiting can't fix an individually
+    oversize request, so the prompt itself is capped.
+    """
+
+    BUDGET_TARGET = "app.pipeline.SYNTHESIS_PROMPT_TOKEN_BUDGET"
+
+    def _long_pool(self):
+        """Two sources, three pain items each, every item citing one ~200-token
+        quote. Source `a` is listed entirely first, so an in-order fill would
+        spend the budget on `a` alone."""
+        quotes, pain = [], []
+        for source_id in ("a", "b"):
+            for n in range(3):
+                qid = f"q_{source_id}{n}"
+                quotes.append(Quote(quote_id=qid, source="youtube", source_id=source_id,
+                                    text_redacted="x" * 700, like_count=1))
+                pain.append(PainItem(source="youtube", source_id=source_id,
+                                     text=f"pain {source_id}{n}", quote_ids=[qid]))
+        return quotes, pain
+
+    def test_over_budget_prompt_is_trimmed_under_the_cap(self, mocker):
+        from app.clients.openai import estimate_tokens
+        from app.prompts import SYNTHESIS_SYSTEM
+
+        mocker.patch(self.BUDGET_TARGET, 1000)
+        mock_call = mocker.patch(MOCK_TARGET, return_value=json.dumps({"gaps": []}))
+        quotes, pain = self._long_pool()
+
+        synthesize("idea", quotes, pain)
+
+        user_msg = mock_call.call_args.kwargs["messages"][1]["content"]
+        assert estimate_tokens(SYNTHESIS_SYSTEM) + estimate_tokens(user_msg) <= 1000
+        sent_qids = [q.quote_id for q in quotes if q.quote_id in user_msg]
+        assert 0 < len(sent_qids) < len(quotes)
+
+    def test_trim_keeps_every_source_represented(self, mocker):
+        mocker.patch(self.BUDGET_TARGET, 1000)
+        mock_call = mocker.patch(MOCK_TARGET, return_value=json.dumps({"gaps": []}))
+        quotes, pain = self._long_pool()
+
+        synthesize("idea", quotes, pain)
+
+        user_msg = mock_call.call_args.kwargs["messages"][1]["content"]
+        assert "[youtube/a]" in user_msg
+        assert "[youtube/b]" in user_msg
+
+    def test_dropped_pain_item_takes_its_quotes_with_it(self, mocker):
+        """A pain item is sent whole or not at all — no pain item reaches the
+        prompt without its evidence, and no quote arrives orphaned."""
+        mocker.patch(self.BUDGET_TARGET, 1000)
+        mock_call = mocker.patch(MOCK_TARGET, return_value=json.dumps({"gaps": []}))
+        quotes, pain = self._long_pool()
+
+        synthesize("idea", quotes, pain)
+
+        user_msg = mock_call.call_args.kwargs["messages"][1]["content"]
+        for p in pain:
+            pain_sent = f"] {p.text} (cites:" in user_msg
+            quote_sent = f'{p.quote_ids[0]} [' in user_msg
+            assert pain_sent == quote_sent
+
+    def test_gap_citing_a_trimmed_quote_is_rejected(self, mocker):
+        mocker.patch(self.BUDGET_TARGET, 1000)
+        mock_call = mocker.patch(MOCK_TARGET)
+        quotes, pain = self._long_pool()
+        # First call only captures what was sent; the second returns gaps.
+        mock_call.return_value = json.dumps({"gaps": []})
+        synthesize("idea", quotes, pain)
+        user_msg = mock_call.call_args.kwargs["messages"][1]["content"]
+        sent = [q.quote_id for q in quotes if f"{q.quote_id} [" in user_msg]
+        trimmed = [q.quote_id for q in quotes if q.quote_id not in sent]
+
+        mock_call.return_value = json.dumps({"gaps": [
+            {"gap": "cites a trimmed quote", "evidence_quote_ids": [sent[0], trimmed[0]]},
+            {"gap": "cites sent quotes", "evidence_quote_ids": sent[:2]},
+        ]})
+        gaps, _ = synthesize("idea", quotes, pain)
+
+        assert [g.gap for g in gaps] == ["cites sent quotes"]
 
 
 class TestDegenerateLLMOutput:

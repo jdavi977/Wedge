@@ -1,18 +1,4 @@
-/* Home V2 — public feed of completed runs + new-run CTA. Spec §10 / issue #53.
- *
- * The v2 landing page, rebuilt on the v2.2 design (prototype pages-home.jsx,
- * "list" feed variant): a two-column hero over a bordered feed list. Lists
- * recent `done` runs from `GET /runs` and links each to its result page.
- *
- * `GET /runs` returns `RunFeedItem` — run_id, idea, completed_at and nothing
- * else (app/schemas/runs.py). The prototype's feed rows also showed a signal
- * dot, a category and the top gap; those aren't in the feed payload, and the
- * whole point of the feed is that gap content lives behind the link, so the row
- * carries idea + time only. Adding them would mean widening the feed endpoint.
- *
- * Page-level component owns all state and is the only thing that talks to the
- * backend (frontend/CONTEXT.md).
- */
+/* Home: intro and the most recent completed runs. */
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -145,9 +131,6 @@ function HomeHero({ onNewRun }) {
           </GhostButton>
         </div>
 
-        {/* Only figures the app can actually stand behind. The prototype's
-            "≈ 4 min p50" and "10 sources per run" were mock copy — nothing
-            measures run duration, and source count varies per pre-flight. */}
         <div style={{ marginTop: "2rem", display: "flex", gap: "2rem", flexWrap: "wrap" }}>
           <MetricCell label="Sources read" value="App Store + YouTube" hint="reviews and comments" />
           <MetricCell label="Citations per gap" value="≥ 2" hint="or the gap is rejected" />
@@ -159,8 +142,7 @@ function HomeHero({ onNewRun }) {
   );
 }
 
-// A stack of two "evidence cards" — a literal sample of what a result looks
-// like, in the product's own components rather than a decorative graphic.
+// Sample evidence cards.
 function HeroIllustration() {
   const cardBase = {
     position: "absolute",

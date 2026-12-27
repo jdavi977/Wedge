@@ -1,10 +1,10 @@
-"""Tests for app.preprocessing.redact — PII scrubbing at the persist boundary.
+"""Tests for app.redact — PII scrubbing at the persist boundary.
 
 Covers the regex layer (emails, phones, @handles) and the NER layer (person
-names) in isolation, plus the spec §11 criterion-7 guarantee that a known
+names) in isolation, plus the guarantee that a known
 email never survives into the redacted text.
 """
-from app.preprocessing.redact import (
+from app.redact import (
     EMAIL_PLACEHOLDER,
     HANDLE_PLACEHOLDER,
     NAME_PLACEHOLDER,
@@ -84,7 +84,7 @@ def test_company_name_is_not_treated_as_person():
 
 # --- Composition & edge cases ------------------------------------------------
 
-def test_spec_criterion_7_email_never_survives():
+def test_email_never_survives():
     out = redact("Reviewer John Doe wrote: email me at john@example.com")
     assert "john@example.com" not in out
 

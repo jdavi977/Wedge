@@ -4,12 +4,7 @@ import requests
 
 
 def itunes_search(query: str, limit: int = 10, timeout: int = 10) -> list[dict]:
-    """iTunes Search API — return normalized App Store app candidates for a query.
-
-    Each row: ``{bundle_id, name, genre, description, rating_count, url}``.
-    Description is truncated to 300 chars so downstream LLM ranker prompts stay bounded.
-    Sleeps 0.5s after the request — iTunes Search is rate-limited (~20 req/min, undocumented).
-    """
+    """Search the App Store for apps matching a query."""
     response = requests.get(
         "https://itunes.apple.com/search",
         params={
@@ -26,12 +21,14 @@ def itunes_search(query: str, limit: int = 10, timeout: int = 10) -> list[dict]:
             "bundle_id": item.get("bundleId"),
             "name": item.get("trackName"),
             "genre": item.get("primaryGenreName"),
+            # Truncated to keep the ranking prompt small.
             "description": (item.get("description") or "")[:300],
             "rating_count": item.get("userRatingCount"),
             "url": item.get("trackViewUrl"),
         }
         for item in results
     ]
+    # iTunes Search is limited to roughly 20 requests per minute.
     time.sleep(0.5)
     return apps
 
@@ -51,12 +48,7 @@ def _fetch_reviews_page(app_id: str, sort_by: str, page: int, timeout: int = 10)
 def list_reviews(
     app_id: str, sort_by: str, page: int, timeout: int = 10
 ) -> list[dict]:
-    """Return App Store review rows from one iTunes RSS page.
-
-    Each row is ``{"rating", "title", "content", "vote_count"}`` (string values).
-    Returns ``[]`` when the feed is empty, missing, or has at most one entry
-    (iTunes RSS uses the last page as a single metadata row).
-    """
+    """Return the reviews on one page of the iTunes RSS feed."""
     data = _fetch_reviews_page(app_id, sort_by, page, timeout=timeout)
     feed = data.get("feed") or {}
     if not feed:
@@ -65,6 +57,7 @@ def list_reviews(
     entry = feed.get("entry", [])
     if isinstance(entry, dict):
         entry = [entry]
+    # Past the last page, iTunes returns a single metadata row.
     if len(entry) <= 1:
         return []
 

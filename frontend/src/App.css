@@ -1,14 +1,4 @@
-/* App shell — sticky site header, page area, site footer.
- *
- * Ported from the v2.2 prototype (chrome.jsx + the layout utilities in its
- * index HTML). This replaces the slice-1 fixed sidebar: v2 is a document-shaped
- * product (submit → review → read a report), so the chrome is a thin top bar
- * plus a footer rather than a persistent app rail.
- *
- * The prototype wrote every rule as an inline `style` object. Chrome rules that
- * need `:hover` / `:focus-visible` / media queries live here as classes instead;
- * one-off page styling stays inline in the page component, as before.
- */
+/* Header, footer and page shell. */
 
 #root {
   width: 100%;
@@ -91,8 +81,7 @@
   font-weight: var(--tie-fw-semibold);
 }
 
-/* The underline sits on the header's bottom border, so it is pinned to the
-   header padding rather than to the link box. */
+/* Sits on the header's bottom border. */
 .tie-nav-link.active::after {
   content: "";
   position: absolute;
@@ -179,8 +168,7 @@
   .tie-nav {
     gap: 1rem;
   }
-  /* The header CTA duplicates the "New Run" link; drop it before the links
-     wrap. `!important` because PrimaryButton sets display inline. */
+  /* Same link as "New Run". `!important` because the button sets display inline. */
   .tie-nav .tie-header-cta {
     display: none !important;
   }

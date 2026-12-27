@@ -40,12 +40,7 @@ def get_idea_run(run_id: str) -> Optional[dict]:
 
 
 def _one_updated_row(response, run_id: str) -> dict:
-    """Return the single updated row, or raise if the update matched nothing.
-
-    A Supabase update that matches zero rows returns an empty `data` list;
-    indexing it blindly raises an opaque IndexError. Surface a descriptive
-    error instead — the row was deleted, filtered by RLS, or lost a race.
-    """
+    """Return the updated row, or raise if no row matched."""
     rows = response.data or []
     if not rows:
         raise RuntimeError(f"idea_runs update matched no row for run_id={run_id}")
@@ -53,12 +48,10 @@ def _one_updated_row(response, run_id: str) -> dict:
 
 
 def update_idea_run_running(run_id: str, competitors: list[dict]) -> Optional[dict]:
-    """Atomically transition preflight_ready → running, persisting the competitors.
+    """Move a run from preflight_ready to running.
 
-    The `status='preflight_ready'` precondition makes the transition the gate:
-    a second concurrent approve finds no matching row and gets `None`, so the
-    pipeline is enqueued exactly once. Returns the updated row, or `None` when
-    the run was no longer `preflight_ready`.
+    Returns None if the run was not preflight_ready, so two approvals at once
+    can only start the pipeline once.
     """
     response = supabase_client.table("idea_runs").update({
         "status": "running",
@@ -74,12 +67,6 @@ def update_idea_run_done(
     coverage: dict,
     partial_sources: Optional[dict] = None,
 ) -> dict:
-    """Write the terminal happy-path result. `status='done'` is set last (spec §8).
-
-    `partial_sources` (slice 2 §5.1) is the partial-completion summary written to
-    `partial_sources_json` — `None` on a fully-successful run, populated when the
-    run completed `done` despite ≥1 source failing above the 70% threshold.
-    """
     response = supabase_client.table("idea_runs").update({
         "status": "done",
         "quotes_json": quotes,
@@ -90,7 +77,6 @@ def update_idea_run_done(
 
 
 def update_idea_run_failed(run_id: str, failure_reason: str) -> dict:
-    """Mark a run failed with a freeform reason (spec §8 happy-path-only failure mode)."""
     response = supabase_client.table("idea_runs").update({
         "status": "failed",
         "failure_reason": failure_reason,
@@ -101,14 +87,7 @@ def update_idea_run_failed(run_id: str, failure_reason: str) -> dict:
 def update_idea_run_failed_if_running(
     run_id: str, failure_reason: str
 ) -> Optional[dict]:
-    """Conditionally transition running → failed (spec §5.2, US-S4).
-
-    The `status='running'` precondition makes this safe for read-time restart
-    reconciliation: a row that a live pipeline already moved to `done`/`failed`
-    on another code path matches no row and returns `None`, so a genuinely-live
-    run can't be clobbered. Returns the updated row, or `None` when the run was
-    no longer `running`.
-    """
+    """Mark a run failed only if it is still running; otherwise return None."""
     response = supabase_client.table("idea_runs").update({
         "status": "failed",
         "failure_reason": failure_reason,
@@ -118,7 +97,6 @@ def update_idea_run_failed_if_running(
 
 
 def insert_gaps(gap_rows: list[dict]) -> list[dict]:
-    """Insert the synthesised gaps for a run. No-op for an empty list."""
     if not gap_rows:
         return []
     response = supabase_client.table("gaps").insert(gap_rows).execute()
@@ -126,7 +104,7 @@ def insert_gaps(gap_rows: list[dict]) -> list[dict]:
 
 
 def list_gaps_for_run(run_id: str) -> list[dict]:
-    """Return a run's gaps ordered by synthesis rank (ascending `ordinal`)."""
+    """Return a run's gaps in ranked order."""
     response = (
         supabase_client.table("gaps")
         .select("*")

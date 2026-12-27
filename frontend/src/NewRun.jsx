@@ -1,19 +1,4 @@
-/* New Run — submit an idea, review pre-flight, approve. Spec §10 / issue #51.
- *
- * One page, two phases driven by local state:
- *   1. Submit form: `idea` (required, the only field) → POST /runs.
- *   2. Pre-flight review (rendered inline once POST returns): low-signal
- *      acknowledgement gate, editable competitor list →
- *      POST /runs/:id/approve → open the run's result page.
- *
- * Rebuilt on the v2.2 design (prototype pages-newrun.jsx + pages-preflight.jsx,
- * "stacked" variant). The prototype's optional `target_gap` field is gone: it
- * was folded into `idea` in the scope-down (issue #76), and `RunCreate` takes
- * `idea` alone.
- *
- * Page-level component owns all state and is the only thing that talks to the
- * backend (frontend/CONTEXT.md). Pre-flight sub-pieces below are page-specific.
- */
+/* New Run: enter an idea, review the competitors found, then start the run. */
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -29,8 +14,7 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_BASE;
 
-// Render a `Retry-After` value (seconds) as a human hint. Empty if absent so
-// callers can omit the timer line entirely.
+// Turn Retry-After seconds into text, or "" if missing.
 function formatRetryAfter(retryAfterRaw) {
   const secs = Number(retryAfterRaw);
   if (!Number.isFinite(secs) || secs <= 0) return "";
@@ -41,10 +25,6 @@ function formatRetryAfter(retryAfterRaw) {
   return `about ${hrs} hour${hrs === 1 ? "" : "s"}`;
 }
 
-// `429 busy` is the only guard left on POST /runs — the per-IP rate limit and
-// daily OpenAI budget guards were removed with the abuse surface. The reason is
-// still read from `X-RateLimit-Reason` and timed by `Retry-After` (both exposed
-// via CORS, see app/main.py), with a body fallback for any other 429.
 function rateLimitMessage(res, detail) {
   const reason = res.headers.get("X-RateLimit-Reason") || "";
   const hint = formatRetryAfter(res.headers.get("Retry-After"));
@@ -53,14 +33,11 @@ function rateLimitMessage(res, detail) {
     case "busy":
       return `Another run is already in progress — the engine handles one run at a time.${retryLine || " Please try again shortly."}`;
     default:
-      // Header not readable (e.g. CORS not exposing it) — fall back to the body.
       return `${detail || "The engine is busy."}${retryLine}`;
   }
 }
 
-// Turn a backend error response into a readable line. The `busy` sad path
-// arrives as 429; surface a friendly message rather than failing silently
-// (PRD §8, §9.3).
+// Turn an error response into a readable message.
 async function readError(res) {
   let detail = "";
   try {
@@ -73,8 +50,7 @@ async function readError(res) {
   return detail || `Request failed (${res.status}).`;
 }
 
-// Derive a valid Competitor from a pasted URL. The backend requires non-empty
-// source / url / name / identifier, so fall back to the URL itself for the id.
+// Build a competitor from a pasted URL.
 function competitorFromUrl(rawUrl) {
   const url = rawUrl.trim();
   const isYouTube = /youtu\.?be/i.test(url);
@@ -89,7 +65,7 @@ function competitorFromUrl(rawUrl) {
       identifier = m ? m[1] : (u.pathname.split("/").filter(Boolean).pop() || url);
     }
   } catch {
-    // Not a parseable URL — keep the raw string as both url and identifier.
+    // Not a valid URL, so keep the raw text as the identifier.
   }
   return {
     source: isYouTube ? "youtube" : "appstore",
@@ -112,15 +88,9 @@ export default function NewRun() {
   const [competitors, setCompetitors] = useState([]);
   const [acknowledged, setAcknowledged] = useState(false);
 
-  // Whether this deploy will accept a run at all. Backend state
-  // (app/config/settings.py DEMO_READ_ONLY), read off `GET /` rather than
-  // duplicated into a build-time VITE_ flag: a second copy could disagree with
-  // the API and offer a run the server would refuse with 403.
+  // Read from the API so the form always matches what the server allows.
   const [readOnly, setReadOnly] = useState(false);
 
-  // Starts false and only ever flips true, so an unreachable or slow health
-  // check leaves the form usable — a local backend that is merely still booting
-  // must not present itself as a read-only demo.
   useEffect(() => {
     let active = true;
     async function loadDeployMode() {
@@ -130,8 +100,7 @@ export default function NewRun() {
         const data = await res.json();
         if (active) setReadOnly(data?.read_only === true);
       } catch {
-        // Unreachable backend is not read-only mode. Leave the form enabled and
-        // let the submit path report the real connection error.
+        // Leave the form enabled; submitting will show the connection error.
       }
     }
     loadDeployMode();
@@ -170,8 +139,6 @@ export default function NewRun() {
 
   async function handleApprove() {
     const pf = preflight?.preflight;
-    // Low-signal ack triggers on the backend's count-derived `low_signal` flag
-    // (slice 3 §6, issue #69) — the only evidence axis the gate has.
     const isLow = pf?.low_signal === true;
     if (!preflight || competitors.length === 0 || (isLow && !acknowledged) || approving) return;
     setError("");
@@ -236,9 +203,7 @@ export default function NewRun() {
           What are you thinking about building?
         </h1>
         <p className="tie-hero-sub">
-          One idea per run. Vague (<em style={{ color: "var(--tie-fg-2)" }}>“2.5d survivor-like”</em>) or
-          specific (<em style={{ color: "var(--tie-fg-2)" }}>“notes app with offline sync”</em>) —
-          pre-flight will propose the competitors to read.
+          Type an idea, pre-flight will propose the competitors to read.
         </p>
       </div>
 
@@ -279,10 +244,7 @@ export default function NewRun() {
   );
 }
 
-// Shown in place of the disclosure when the deploy refuses writes. The public
-// demo holds no OpenAI or YouTube key, so a run cannot start here at any price —
-// the honest thing is to say why, point at the real output that already exists,
-// and give the one path that does work: run it yourself with your own keys.
+// Shown when the server refuses new runs (the public demo).
 function ReadOnlyNote() {
   return (
     <div
@@ -331,9 +293,6 @@ function ReadOnlyNote() {
   );
 }
 
-// The disclosure the submit step owes the user before anything is persisted:
-// completed runs are public by URL and review text is PII-stripped. The per-IP
-// ceilings this note used to quote were removed with the rate-limit guard.
 function PublicByUrlNote() {
   return (
     <div
@@ -376,13 +335,8 @@ function Field({ label, hint, children, required }) {
 
 // ── Phase 2: pre-flight review ─────────────────────────────────
 function PreflightReview({ runIdea, preflight, competitors, setCompetitors, acknowledged, setAcknowledged, approving, error, onApprove, onBack }) {
-  // US-S1 (spec §9.3): pre-flight found zero public sources, so swap in a
-  // "no public sources" explanation — the only path forward is to paste URLs.
-  // `no_sources` reflects the original backend result and stays true even after
-  // the user adds competitors, so the context line persists while they paste.
+  // Stays true after the user adds URLs, so the explanation remains visible.
   const noSources = preflight.no_sources === true;
-  // Acknowledgement is driven by the count-derived `low_signal` flag (slice 3
-  // §6, issue #69).
   const isLow = !noSources && preflight.low_signal === true;
   const blocked = (isLow && !acknowledged) || competitors.length === 0 || approving;
 
@@ -534,8 +488,6 @@ function CompetitorEditor({ competitors, setCompetitors }) {
 
 function CompetitorRow({ c, onRemove, divider }) {
   const [hover, setHover] = useState(false);
-  // The backend Competitor model carries no raw search query, so provenance is
-  // just the source it was surfaced from (issue #51 source query).
   const provenance = c.manual
     ? "added manually"
     : `found via ${c.source === "youtube" ? "YouTube" : "App Store"} search`;

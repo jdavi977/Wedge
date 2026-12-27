@@ -1,9 +1,4 @@
-/* Shared v2 UI atoms, built on the --tie-* design tokens (tokens.css).
- * Ported from the v2.2 prototype components.jsx into ES modules. These are the
- * cross-page atoms (buttons, inputs, signal + source glyphs, quote block,
- * metric cells) reused by New Run, Pre-flight, Result, Running, Home and My
- * Runs — keep one-off UI in its page (frontend/CONTEXT.md).
- */
+/* UI pieces shared between pages. */
 import { useState } from "react";
 import { sourceColor, sourceLabel } from "../format";
 
@@ -91,9 +86,7 @@ export function SecondaryButton({ children, onClick, size, style, disabled, type
   );
 }
 
-// `color` turns a pill into a source chip — tinted ground, coloured label and a
-// hairline in the platform's hue — so "surfaced in" names match the colour on
-// their quotes. Without it the pill keeps the neutral chrome look.
+// `color` tints the pill to match a platform's quotes.
 export function Pill({ children, muted, color, style }) {
   return (
     <span
@@ -287,8 +280,6 @@ export function GhostButton({ children, onClick, style, ...rest }) {
   );
 }
 
-// Square / circle / triangle — the three source shapes, standing in for the
-// three surfaces a run reads. Decorative, so it is hidden from assistive tech.
 export function LogoMark({ size = 9 }) {
   const shape = { width: size, height: size, background: "var(--tie-fg-2)", display: "inline-block" };
   return (
@@ -300,33 +291,7 @@ export function LogoMark({ size = 9 }) {
   );
 }
 
-export function Card({ children, padded = true, hoverable, style }) {
-  const [hover, setHover] = useState(false);
-  return (
-    <div
-      onMouseEnter={hoverable ? () => setHover(true) : undefined}
-      onMouseLeave={hoverable ? () => setHover(false) : undefined}
-      style={{
-        background: "var(--tie-surface)",
-        border: "1px solid var(--tie-border)",
-        borderColor: hover ? "var(--tie-border-hover)" : "var(--tie-border)",
-        borderRadius: "var(--tie-radius-md)",
-        padding: padded ? "1.5rem" : 0,
-        transition: `border-color var(--tie-ease), box-shadow var(--tie-ease)`,
-        ...style,
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-export function Divider({ style }) {
-  return <hr style={{ border: 0, borderTop: "1px solid var(--tie-divider)", margin: 0, ...style }} />;
-}
-
-// A labelled number. Used in the home hero, the result coverage strip and the
-// running page — anywhere a figure needs a caption rather than a sentence.
+// A number with a label.
 export function MetricCell({ label, value, hint, align = "left" }) {
   const items = align === "right" ? "flex-end" : align === "center" ? "center" : "flex-start";
   return (
@@ -370,15 +335,7 @@ export function StepBadge({ children, tone = "default" }) {
   );
 }
 
-// A verbatim, PII-redacted complaint set in serif, with its provenance beneath.
-// The quote is the product — it is never collapsed behind a drill-down
-// (frontend/CONTEXT.md, PRD §7.6). `sourceName` is the competitor the quote was
-// read from, resolved by the page from `quote.source_id`. The left rule and the
-// source name are painted by platform (App Store blue / YouTube red) so the mix
-// of evidence behind a gap is visible at a glance; the name is always spelled
-// out, so the colour is a scanning aid, never the only cue. The `quote_id` is
-// deliberately not rendered — it is an internal join key the reader can't act
-// on, and the gap's source-count chips carry the grounding instead.
+// A user quote with its source, coloured by platform.
 export function QuoteBlock({ quote, sourceName, compact, style }) {
   const color = sourceColor(quote.source);
   return (
@@ -431,9 +388,7 @@ export function QuoteBlock({ quote, sourceName, compact, style }) {
   );
 }
 
-// A sad-path card: icon, headline, explanation, optional actions. One shape for
-// every terminal state so "no sources", "run failed" and "rate limited" read as
-// the same kind of event rather than three different bugs.
+// Used for every dead-end state, such as no sources or a failed run.
 export function ErrorStateCard({ icon, title, body, cta, tone = "neutral" }) {
   const palette = {
     neutral: { bg: "var(--tie-surface)", border: "var(--tie-border)", fg: "var(--tie-fg-1)" },
@@ -492,9 +447,7 @@ export function ErrorStateCard({ icon, title, body, cta, tone = "neutral" }) {
   );
 }
 
-// `partial_sources` banner (slice 2 §9.2 / PRD §7.6). A `done` run that lost
-// sources must say so, by name — the findings are one source thinner per
-// dropout and the reader has to be able to discount them.
+// Names the sources that failed on a run that still completed.
 export function PartialSourcesBanner({ partial }) {
   const { failed = [], succeeded_count = 0, total_count = 0 } = partial ?? {};
   return (

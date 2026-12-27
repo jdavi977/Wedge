@@ -1,256 +1,117 @@
 # Wedge
 
-> [ONE-LINE HOOK — what it does, for whom, in plain language.]
-> <!-- e.g. "Enter a product idea and get the recurring, evidence-backed gaps
->      users report about the competitors already in that space." Avoid buzzwords;
->      a non-technical reader should get it on the first pass. -->
+**Enter a product idea and get the recurring complaints users have about its competitors, each backed by real quotes.**
 
-[![Live Demo](https://img.shields.io/badge/demo-live-brightgreen)]([DEMO_URL])
-[![Tests](https://github.com/[USER]/[REPO]/actions/workflows/test.yml/badge.svg)](https://github.com/[USER]/[REPO]/actions/workflows/test.yml)
+[![Tests](https://github.com/jdavi977/Trend-Insight-Engine/actions/workflows/test.yml/badge.svg)](https://github.com/jdavi977/Trend-Insight-Engine/actions/workflows/test.yml)
+[![Live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://trend-insight-engine.vercel.app)
+![React](https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB)
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white)
 
----
+| Home | New run | All runs | Result |
+| :--: | :-----: | :------: | :----: |
+| <img src="docs/home.png" width="200" alt="Home page: what Wedge does and the most recent runs"> | <img src="docs/new-run.png" width="200" alt="New Run page: the idea form, with a note that live runs are off in the demo"> | <img src="docs/runs.png" width="200" alt="All Runs page: every completed run, newest first"> | <img src="docs/result.png" width="200" alt="Result page: quote coverage and the ranked gaps, with the competitors each one appears in"> |
 
-## Overview
-
-**The problem.** 
-
-Many ideas exist, and there is almost a definite certaintly that an idea is already being built upon.
-Despite the many solutions there are for a problem, there are still complaints and requests real users need/want. To find these issues, builders would have to manually read hundreds of scattered reviews over different sources taking a long period of time.
-
-**The approach.**
-
-Submit an idea. A synchronous pre-flight classifies the idea and proposes competitors which the user will review and optionally edit before running. The pipeline would then pull real user feedback from different sources, extract painpoints, and synthesizes the pains that recure across multiple competitors into ranked gaps.
-
-**Who it's for.** 
-
-Solo founders and indie builders wanting to validate a product idea before commmiting to it.
-
----
-
-## Why not just ask an AI chatbot?
-
-> A chatbot gives you a plausible answer about your market. This gives you a
-> falsifiable one — every gap traces back to two real user quotes, or it doesn't ship.
-
-- **Idea-blinded.** In a chat, your idea is in context from token one, so the model
-  finds gaps that flatter it. Here, extraction never sees the idea — only synthesis does.
-- **Can return nothing.** Gaps that can't cite two verbatim quotes are rejected, so a
-  thin result is real information, not a fluent paragraph.
-- **Evidence is fetched, not recalled.** Real YouTube comments and App Store reviews per
-  run, including ones written after any model's training cutoff — and recurrence is counted.
-- **Runs persist.** Addressable at `GET /runs/:id`, so a result can be revisited and shared.
-
----
-
-## Demo
-
-<!-- This is the highest-value section on the page. Put a GIF here, not a wall
-     of text. Record with peek/asciinema/QuickTime, keep it under ~20s, and
-     show the real happy path: idea in → pre-flight review → gaps out.
-     Store media in docs/media/ and commit it. -->
-
-![Demo]([docs/media/demo.gif])
-
-**Try it:** [DEMO_URL] · **Example run:** [LINK TO A COMPLETED PUBLIC RUN]
-
-> **The live demo is read-only — you can browse runs, but not start one.**
-> Every run spends real OpenAI and YouTube API quota on my account, so the
-> deployed instance serves completed runs and refuses new ones. It isn't a
-> disabled button: the public box is deployed with no model or ingestion keys at
-> all, and `POST /runs` refuses with a `403` before it reaches the LLM.
->
-> What's there is genuine pipeline output, not a mock — every gap still carries
-> the verbatim user quotes it was derived from, so you can check the evidence
-> rather than take my word for it.
->
-> **To run the pipeline on your own idea**, clone the repo and supply your own
-> API keys — see [Getting Started](#getting-started). It's the same code path;
-> nothing about the demo is a special case.
-
-<details>
-<summary>Screenshots</summary>
-
-| [Submit an idea] | [Pre-flight review] | [Gap results] |
-|---|---|---|
-| ![]([docs/media/new-run.png]) | ![]([docs/media/preflight.png]) | ![]([docs/media/results.png]) |
-
-</details>
-
----
+The [live demo](https://trend-insight-engine.vercel.app) is read-only: you can browse completed runs, but starting one spends real API quota. To try your own idea, [run it locally](#running-locally).
 
 ## Features
 
-- **Pre-flight before you spend** — a run first classifies the idea and proposes
-  competitors, with a signal-strength read, so you can edit the list or cancel
-  before the pipeline runs.
+- **Pre-flight review:** Wedge proposes competing apps and videos for your idea, and you edit the list before the full pipeline runs.
+- **Real user feedback:** each run fetches App Store reviews and YouTube comments instead of relying on what a model remembers.
+- **Idea-blinded extraction:** the step that pulls out complaints never sees your idea, so it can't favour complaints that flatter it.
+- **Grounded gaps:** every gap cites at least two user quotes from the run. Gaps that don't are dropped, so a run can come back empty.
+- **Spread:** each gap shows how many competitors it appears in, so you can tell a shared problem from a single app's.
+- **Redacted quotes:** emails, phone numbers, handles and detected names are removed before quotes are stored.
 
-- **Idea-blinded extraction** — pains come from what users actually said, not from your idea. 
-  The per-source extractor receives only source metadata; only synthesis ever sees the idea.
+## Tech stack
 
-- **Evidence-grounded gaps** — every gap cites at least two verbatim user
-  quotes; gaps the model can't ground get rejected rather than shown.
-
----
+| Layer    | Tools                                                    |
+| -------- | -------------------------------------------------------- |
+| Frontend | React 19, Vite, React Router                             |
+| Backend  | Python, FastAPI, Pydantic, spaCy                         |
+| LLM      | OpenAI `gpt-4o`                                          |
+| Data     | Supabase (PostgreSQL)                                    |
+| Sources  | YouTube Data API, iTunes Search and RSS reviews          |
+| Testing  | pytest                                                   |
+| Tooling  | GitHub Actions, ESLint, Docker                           |
+| Hosting  | Vercel (frontend), Render (API), Supabase (database)     |
 
 ## Architecture
 
-```
-[ React SPA ]
-      |  POST /runs  { idea }
-      v
-[ FastAPI ] --> pre-flight (classify idea, rank competitors)  --(<=10s)--> user approves
-      |
-      v
-[ Pipeline ] --> ingestion (YouTube comments, App Store reviews)
-      |          --> per-source extraction (idea-blinded)
-      |          --> preprocessing (PII redaction)
-      |          --> synthesis (cross-competitor gaps + quote grounding)
-      v
-[ Supabase / Postgres ] --> GET /runs/:id
+```mermaid
+flowchart LR
+    U[Browser<br/>React] -->|idea| API[FastAPI]
+    API --> PRE[Pre-flight<br/>find and rank competitors]
+    PRE -->|you review and approve| ING[Ingestion<br/>reviews and comments]
+    ING --> EXT[Extraction<br/>per source, idea-blinded]
+    EXT --> RED[Redaction<br/>regex and spaCy]
+    RED --> SYN[Synthesis<br/>grounded, ranked gaps]
+    SYN --> DB[(PostgreSQL)]
+    DB -->|results| API
 ```
 
-**Run lifecycle:** `pending → preflight_ready → running → done | failed`
+Pre-flight runs inside the request. Once you approve the competitors, the rest runs as a background job while the browser polls for the result. Sources are processed concurrently and retried once on failure. A run still completes if at least 70% of its sources succeed, and the result names the ones that failed.
 
-| Layer | What lives there |
-|---|---|
-| [`app/api/`](app/api/) | FastAPI routers — one per resource, calls services only |
-| [`app/services/`](app/services/) | Orchestration: pre-flight, run pipeline, extraction |
-| [`app/ingestion/`](app/ingestion/) | YouTube comment + App Store review fetching |
-| [`app/preprocessing/`](app/preprocessing/) | PII redaction (regex + NER) at the persist boundary |
-| [`app/llm/`](app/llm/) | Prompting, stage→model routing, JSON response validation |
-| [`app/schemas/`](app/schemas/) | Pydantic models for every external boundary |
-| [`frontend/src/`](frontend/src/) | React 19 + Vite SPA (feed, new run, run result) |
+### Data model
 
----
+```mermaid
+erDiagram
+    idea_runs ||--o{ gaps : "produces"
 
-## Tech Stack
+    idea_runs { uuid id text idea idea_run_status status jsonb competitors_json jsonb quotes_json jsonb coverage_json timestamptz created_at }
+    gaps { uuid run_id text gap_id text gap integer spread jsonb evidence_quote_ids_json integer ordinal }
+```
 
-| Layer | Technology |
-|---|---|---|
-| Frontend | React 19, Vite, React Router 7 |
-| Backend | Python 3.x, FastAPI, Pydantic 2 |
-| LLM | OpenAI `gpt-4o` (per-stage routing) |
-| Data | Supabase (Postgres) |
-| Sources | YouTube Data API v3, iTunes RSS |
-| Testing | pytest, pytest-mock, httpx TestClient |
+A run moves through `pending`, `preflight_ready` and `running`, and ends as `done` or `failed`.
 
+## Project structure
 
+```
+app/         FastAPI backend (start with pipeline.py, which reads top to bottom)
+frontend/    React app (pages, components, styles)
+supabase/    Database schema
+tests/       Backend tests
+.github/     CI workflow
+```
 
----
+## Running locally
 
-## Getting Started
-
-There is no shared or hosted API key — running the pipeline means bringing your
-own. Supabase and the YouTube Data API both have free tiers that comfortably
-cover local use; OpenAI is pay-as-you-go, and a run costs cents rather than
-dollars.
-
-### Prerequisites
-
-- Python [3.X]+ and Node [20]+
-- API keys: OpenAI, YouTube Data API v3
-- A Supabase project (Postgres)
-
-### Setup
+Requirements: [Python](https://www.python.org/) 3.11+, [Node.js](https://nodejs.org/) 20.19+ or 22.12+, a [Supabase](https://supabase.com/) project, an [OpenAI API key](https://platform.openai.com/api-keys) with billing enabled, and a [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com) key.
 
 ```bash
 git clone https://github.com/jdavi977/Trend-Insight-Engine.git
 cd Trend-Insight-Engine
 
-# Backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env      # then fill in the values below
 
-# Frontend
-cd frontend && npm install && cd ..
-
-# Secrets
-cp .env.example .env   # then fill in the keys below
+cd frontend
+npm install
+echo "VITE_API_BASE=http://localhost:8000" > .env
 ```
 
-`.env`:
+Fill in the root `.env`:
 
-| Variable | Purpose |
-|---|---|
-| `OPENAI_KEY` | OpenAI API key |
-| `YOUTUBE_API` | YouTube Data API v3 key |
-| `SUPABASE_URL` | Supabase project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key |
+| Variable                    | Where to find it                                      |
+| --------------------------- | ----------------------------------------------------- |
+| `OPENAI_KEY`                | OpenAI dashboard, under API keys                      |
+| `YOUTUBE_API`               | Google Cloud console, under Credentials               |
+| `SUPABASE_URL`              | Supabase project settings                             |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase project settings (secret, server-side only)  |
 
-### Run
+Create the tables by running [supabase/schema.sql](supabase/schema.sql) in the Supabase SQL Editor. To start new runs, `DEMO_READ_ONLY` in [app/config/settings.py](app/config/settings.py) must be `False`. When it's `True`, as on the public demo, the API only serves completed runs.
+
+Then start each half in its own terminal, from the project root:
 
 ```bash
-uvicorn app.main:app --reload      # API  → http://localhost:8000
-cd frontend && npm run dev         # SPA  → http://localhost:5173
+uvicorn app.main:app --reload     # http://localhost:8000 (with .venv active)
+cd frontend && npm run dev        # http://localhost:5173
 ```
 
-### Test
+## Testing and CI
 
-```bash
-pytest                             # backend
-cd frontend && npm run lint        # frontend
-```
+Each pull request and push to `master` runs the backend test suite with pytest. External services are mocked, so the tests make no paid API calls.
 
-### Running the pipeline locally
-
-`DEMO_READ_ONLY` in [`app/config/settings.py`](app/config/settings.py) ships as
-`True`, so a fresh checkout — like the public deploy — serves completed runs and
-refuses new ones. Set it to `False` to run the pipeline on your own keys:
-
-```python
-DEMO_READ_ONLY = False   # local only — don't commit this
-```
-
-The committed value is what deploys, which is why the safe one is committed.
-
-Flipping the flag is a *local* move, and it depends on having the full
-dependency set. The public deploy installs
-[`requirements-deploy.txt`](requirements-deploy.txt) — a subset that drops the
-spaCy stack (`spacy`, `thinc`, `blis`, `numpy`, `en_core_web_sm`, ~250MB) to fit
-a free-tier build. Nothing on the read-only path touches it: `import spacy` is
-lazy inside `_nlp()` ([`app/preprocessing/redact.py`](app/preprocessing/redact.py)),
-and `redact()` is only reached from the pipeline, which the 403 gate blocks.
-
-**So a read-only image cannot run the pipeline even if you flip the flag on it** —
-`redact()` raises `ModuleNotFoundError: No module named 'spacy'` at the persist
-boundary. That is deliberate: the demo box has no way to spend the author's keys,
-by dependency as well as by flag. Local development installs
-`requirements.txt`, which has the whole stack.
-
-The flag also decides which secrets the instance must hold. `OPENAI_KEY` and
-`YOUTUBE_API` are resolved by their clients at first use, not at import, so a
-read-only instance boots with neither one set — that is how the public deploy
-carries no spending credential at all rather than a placeholder. Flip the flag
-to `False` and `create_app()` requires both at startup, so a missing or typo'd
-key fails immediately instead of halfway through a pre-flight.
-
-The frontend reads that state from `GET /` and OR-s it with its own build-time
-`VITE_READ_ONLY` (see [`frontend/.env.example`](frontend/.env.example)). The
-build flag is what lets the site header and the home hero render the right call
-to action on first paint instead of flashing a button that will never work; the
-backend flag is what actually decides, so the UI can never offer a run the API
-would refuse — and a deploy that forgets `VITE_READ_ONLY` still gates the submit
-once the health check answers.
-
-Read-only doesn't hide the run flow. New Run keeps its form and pre-flight
-review on screen behind a note explaining why the pipeline is off, because the
-review step is part of what the project is showing.
-
----
-
-## API
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/runs` | Submit an idea; runs pre-flight, returns candidate competitors |
-| `POST` | `/runs/:id/approve` | Confirm competitors and start the full pipeline |
-| `GET` | `/runs/:id` | Run state, and full results once `done` |
-| `GET` | `/runs` | Paginated feed of completed runs |
-
----
-
-
-## Roadmap
-
-1. Add more data sources
-2. Keep testing and optimizing pipeline
+Run the tests locally with `python -m pytest` (the variables in `.env` must be set, but placeholder values work). Lint the frontend with `npm run lint` from `frontend/`.

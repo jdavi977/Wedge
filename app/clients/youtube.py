@@ -1,5 +1,4 @@
 import logging
-from pathlib import Path
 
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -8,43 +7,18 @@ from app.config.secrets import keyChecker
 
 logger = logging.getLogger(__name__)
 
-# Debug trace for this client only: mirrors the run_pipeline / per_source_extraction
-# debug logs, into its own file so swallowed-vs-raised HttpError decisions can be
-# inspected after the fact regardless of the process-wide LOG_LEVEL.
-_DEBUG_LOG_PATH = Path("logs/youtube_client_debug.log")
-if not any(isinstance(h, logging.FileHandler) for h in logger.handlers):
-    _DEBUG_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    _file_handler = logging.FileHandler(_DEBUG_LOG_PATH)
-    _file_handler.setFormatter(
-        logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
-    )
-    logger.addHandler(_file_handler)
-    logger.setLevel(logging.DEBUG)
-
-# Reasons where "no comments" is a legitimate, expected API response — safe to
-# swallow into []. Any other 403/404 (quotaExceeded, forbidden, keyInvalid, …)
-# is a real failure and must propagate so the pipeline's retry / partial-source
-# accounting (run_pipeline_service._process_source_resilient) can see it,
-# instead of it silently masquerading as a source with zero comments.
+# These mean the video has no comments to read. Any other error is a real failure
+# and is raised so the pipeline can retry it.
 _BENIGN_COMMENT_ERROR_REASONS = {"commentsDisabled", "videoNotFound"}
 
 
 def _service():
-    """Build a YouTube Data client.
-
-    The key is resolved per call rather than at import so a read-only deploy,
-    which never reaches this call, is not required to carry a YouTube
-    credential at all (see `app/config/secrets.py`).
-    """
+    """Key is read on use, so a read-only deploy needs no YouTube key."""
     return build("youtube", "v3", developerKey=keyChecker("YOUTUBE_API"))
 
 
 def _http_error_reason(e: HttpError) -> str:
-    """Best-effort extraction of the vendor `reason` code (e.g. `commentsDisabled`).
-
-    Falls back to `e.reason` (the human-readable message) when the structured
-    `errors[]` list isn't present in the response body.
-    """
+    """Return YouTube's error code (e.g. `commentsDisabled`), or its message if there is none."""
     details = e.error_details
     if isinstance(details, list) and details:
         first = details[0]
@@ -91,12 +65,7 @@ def list_comment_threads(video_id, order, max_results):
 
 
 def search_videos(query: str, max_results: int = 10) -> list[dict]:
-    """YouTube Data search.list — return candidate videos for a free-text query.
-
-    Each row: ``{video_id, title, channel, description, url}``.
-    Description truncated to 200 chars to keep ranker prompts bounded.
-    ~100 quota units per call (YouTube Data API v3).
-    """
+    """Search YouTube for videos matching a query. Costs about 100 quota units."""
     service = _service()
     try:
         response = service.search().list(

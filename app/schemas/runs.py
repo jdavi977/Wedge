@@ -1,8 +1,3 @@
-"""Domain models for v2 idea-runs pipeline.
-
-Spec: planning/specs/v2-slice-1-end-to-end_spec.md §5.
-Persisted shape: planning/specs/v2-slice-1-end-to-end_spec.md §4.
-"""
 from __future__ import annotations
 
 from datetime import datetime
@@ -14,24 +9,10 @@ from pydantic import BaseModel, Field, computed_field
 from app.config.constants import LOW_SIGNAL_CANDIDATE_THRESHOLD
 
 SourceLiteral = Literal["youtube", "appstore"]
-# The whole run lifecycle. The admin-hidden state behind the old
-# POST /runs/:id/report left with that surface in the scope-down (issue #89),
-# so `done` and `failed` are the only terminal states.
 RunStatus = Literal["pending", "preflight_ready", "running", "done", "failed"]
 
 
 class FailureReason(str, Enum):
-    """Constrained failure causes (slice 2 §5.3, promoted from slice-1 freeform).
-
-    `internal_error` is the catch-all the `except Exception` path maps to; the
-    others are the specific sad paths the hardening layer detects.
-
-    `budget_exhausted` was removed with the daily OpenAI budget guard — nothing
-    can write it any more. The DB CHECK constraint
-    (ops/migrations/002_slice2_lifecycle_hardening.sql) still permits the value;
-    that is a harmless superset, since no writer emits it.
-    """
-
     server_restart = "server_restart"
     sources_below_threshold = "sources_below_threshold"
     internal_error = "internal_error"
@@ -69,12 +50,8 @@ class PainItem(BaseModel):
 
 
 class SourceMetadata(BaseModel):
-    """Per-source descriptor for the idea-blinded extractor (spec §8 / §13).
+    """What extraction is told about a source. Leaves out the idea on purpose."""
 
-    Lives here because the extractor's signature is part of the v2 boundary —
-    it physically excludes `idea` so confirmation bias cannot leak into
-    per-source prompts.
-    """
     source: SourceLiteral
     source_id: str = Field(min_length=1)
     title: Optional[str] = None
@@ -95,19 +72,13 @@ class Coverage(BaseModel):
 
 
 class FailedSource(BaseModel):
-    """One source that failed the pipeline (slice 2 §5.1)."""
-
     source: SourceLiteral
     name: str = Field(min_length=1)
     reason: str = Field(min_length=1)
 
 
 class PartialSources(BaseModel):
-    """Partial-completion summary persisted to `partial_sources_json` (slice 2 §5.1).
-
-    Present on a `done` run only when ≥1 source failed but the ≥70% threshold
-    held; drives the Result-page banner naming the failures.
-    """
+    """Which sources failed on a run that still completed."""
 
     failed: List[FailedSource] = Field(default_factory=list)
     succeeded_count: int = Field(ge=0)
@@ -120,22 +91,12 @@ class PreflightResult(BaseModel):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def no_sources(self) -> bool:
-        """US-S1 (slice 2 §6): zero candidates → the frontend renders the
-        "No public sources found" state instead of an unrunnable approve flow."""
         return len(self.candidates) == 0
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def low_signal(self) -> bool:
-        """Count-derived low-signal flag (slice 3 §6, issue #69).
-
-        True when pre-flight found *some* but **fewer than
-        `LOW_SIGNAL_CANDIDATE_THRESHOLD`** candidates — the band that requires an
-        explicit `acknowledged_low_signal` to approve. Mutually exclusive with
-        `no_sources` (0 candidates): the frontend reads this flag to drive the
-        acknowledgement so it never re-implements the threshold, and reads
-        `no_sources` for the US-S1 state. Same gate the backend enforces in
-        `run_pipeline_service.approve`."""
+        """Some candidates were found, but few enough that the user must acknowledge it."""
         return 0 < len(self.candidates) < LOW_SIGNAL_CANDIDATE_THRESHOLD
 
 
@@ -146,13 +107,7 @@ class RunCreateResponse(BaseModel):
 
 
 class RunStateResponse(BaseModel):
-    """View of a single `idea_runs` row at any lifecycle stage.
-
-    Fields populated by later pipeline stages (gaps, coverage) are optional so a
-    `preflight_ready` row serialises cleanly; a `done` row fills them all. This
-    is the only read shape GET /runs/:id serves — the frontend switches on
-    `status` rather than on a separate terminal model.
-    """
+    """A run at any stage. Result fields stay empty until it is done."""
 
     run_id: str
     idea: str
