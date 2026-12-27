@@ -85,7 +85,6 @@ def search_videos(query: str, max_results: int = 10) -> list[dict]:
             "video_id": video_id,
             "title": snippet.get("title"),
             "channel": snippet.get("channelTitle"),
-            "description": (snippet.get("description") or "")[:200],
             "url": f"https://www.youtube.com/watch?v={video_id}",
         })
     return videos

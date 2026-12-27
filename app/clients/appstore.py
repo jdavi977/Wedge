@@ -38,11 +38,7 @@ def _fetch_reviews_page(app_id: str, sort_by: str, page: int, timeout: int = 10)
         f"https://itunes.apple.com/rss/customerreviews/id={app_id}/"
         f"sortBy={sort_by}/page={page}/json"
     )
-    response = requests.get(url, timeout=timeout)
-    if response.status_code != 200:
-        print(f"Stopped at page: {page}, status: {response.status_code}")
-        return response.json()
-    return response.json()
+    return requests.get(url, timeout=timeout).json()
 
 
 def list_reviews(
@@ -65,8 +61,6 @@ def list_reviews(
     for item in entry:
         rows.append(
             {
-                "rating": (item.get("im:rating") or {}).get("label"),
-                "title": (item.get("title") or {}).get("label"),
                 "content": (item.get("content") or {}).get("label"),
                 "vote_count": (item.get("im:voteCount") or {}).get("label"),
             }
