@@ -38,7 +38,7 @@ class Quote(BaseModel):
     quote_id: str = Field(min_length=1)
     source: SourceLiteral
     source_id: str = Field(min_length=1)
-    text_redacted: str
+    text: str
     like_count: int = Field(ge=0)
 
 

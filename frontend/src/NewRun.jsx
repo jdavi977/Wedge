@@ -305,8 +305,7 @@ function PublicByUrlNote() {
       <div>
         <strong style={{ color: "var(--tie-fg-1)" }}>Public by URL.</strong> Completed runs appear on
         the public feed at their own
-        URL. We don&apos;t index them in search engines; emails, phone numbers and
-        handles are removed from quotes before they&apos;re saved.
+        URL. We don&apos;t index them in search engines.
       </div>
     </div>
   );

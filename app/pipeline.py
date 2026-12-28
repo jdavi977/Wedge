@@ -2,7 +2,7 @@
 
     find_competitors    idea -> competitors for the user to review
     run_pipeline        competitors -> saved gaps:
-      _process_source     for each competitor: fetch, extract, redact
+      _process_source     for each competitor: fetch and extract
       synthesize          all sources together: quotes and pain items -> gaps
 
 The idea is never passed to the per-source steps, so the LLM cannot favour
@@ -48,7 +48,6 @@ from app.prompts import (
     RANK_SYSTEM,
     SYNTHESIS_SYSTEM,
 )
-from app.redact import redact
 from app.schemas.runs import (
     Competitor,
     Coverage,
@@ -221,7 +220,7 @@ def _backoff_delay(attempt: int) -> float:
 async def _process_source(
     competitor: Competitor, semaphore: asyncio.Semaphore
 ) -> _SourceResult:
-    """Fetch, extract and redact one source."""
+    """Fetch and extract one source."""
     comments = await asyncio.to_thread(_fetch_comments, competitor)
     metadata = SourceMetadata(
         source=competitor.source,
@@ -232,10 +231,7 @@ async def _process_source(
         pain_items, quotes = await asyncio.to_thread(
             extract_per_source, comments, metadata
         )
-    redacted = [
-        q.model_copy(update={"text_redacted": redact(q.text_redacted)}) for q in quotes
-    ]
-    return _SourceResult(competitor, pain_items, redacted)
+    return _SourceResult(competitor, pain_items, quotes)
 
 
 def _partial_sources(
@@ -344,7 +340,7 @@ def _build_quote_pool(comments: list[dict], metadata: SourceMetadata) -> list[Qu
             quote_id=quote_id,
             source=metadata.source,
             source_id=metadata.source_id,
-            text_redacted=text,
+            text=text,
             like_count=max(votes, 0),
         ))
     return list(pool.values())
@@ -391,7 +387,7 @@ def _extract_message(quotes: list[Quote], metadata: SourceMetadata) -> str:
 
 
 def _extract_quote_line(q: Quote) -> str:
-    return f'  {q.quote_id} (likes={q.like_count}): "{q.text_redacted}"'
+    return f'  {q.quote_id} (likes={q.like_count}): "{q.text}"'
 
 
 def _validate_pain_items(
@@ -512,7 +508,7 @@ def _synthesis_message(
 
 
 def _synthesis_quote_line(q: Quote) -> str:
-    return f'  {q.quote_id} [{q.source}/{q.source_id}, likes={q.like_count}]: "{q.text_redacted}"'
+    return f'  {q.quote_id} [{q.source}/{q.source_id}, likes={q.like_count}]: "{q.text}"'
 
 
 def _pain_line(p: PainItem) -> str:

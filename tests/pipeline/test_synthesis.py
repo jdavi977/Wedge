@@ -269,7 +269,7 @@ class TestPromptTokenBudget:
             for n in range(3):
                 qid = f"q_{source_id}{n}"
                 quotes.append(Quote(quote_id=qid, source="youtube", source_id=source_id,
-                                    text_redacted="x" * 700, like_count=1))
+                                    text="x" * 700, like_count=1))
                 pain.append(PainItem(source="youtube", source_id=source_id,
                                      text=f"pain {source_id}{n}", quote_ids=[qid]))
         return quotes, pain

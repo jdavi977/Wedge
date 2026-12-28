@@ -252,7 +252,7 @@ class TestPromptTokenBudget:
 
         _, quotes = extract_per_source(comments, metadata)
 
-        assert quotes[0].text_redacted.startswith("Review 0:")
+        assert quotes[0].text.startswith("Review 0:")
 
     def test_trim_is_deterministic_across_runs(self, mocker):
         """Ties break on original order, so quote_ids stay stable across
@@ -289,7 +289,7 @@ class TestPromptTokenBudget:
         _, quotes = extract_per_source(comments, metadata)
 
         originals = {c["content"].strip() for c in comments}
-        assert all(q.text_redacted in originals for q in quotes)
+        assert all(q.text in originals for q in quotes)
 
     def test_budget_prices_the_line_the_prompt_carries(self, mocker):
         """The estimate must price the rendered line, not the raw text — the
@@ -302,7 +302,7 @@ class TestPromptTokenBudget:
 
         user_msg = mock_llm.call_args.kwargs["messages"][1]["content"]
         for q in quotes:
-            assert f'{q.quote_id} (likes={q.like_count}): "{q.text_redacted}"' in user_msg
+            assert f'{q.quote_id} (likes={q.like_count}): "{q.text}"' in user_msg
 
 
 class TestQuoteIdStability:
