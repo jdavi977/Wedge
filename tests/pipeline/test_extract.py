@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 
 import pytest
 
@@ -122,6 +123,21 @@ class TestEngagementFloor:
         assert yt == []
         assert len(app) == 1
 
+    def test_five_star_reviews_are_skipped(self, mocker):
+        _mock_llm(mocker, [])
+        comments = [
+            {"rating": "5", "content": "Love it, changed my life!"},
+            {"rating": "4", "content": "Great, but no offline mode."},
+            {"rating": "1", "content": "Sync deletes my notes."},
+            {"content": "No rating on this row."},
+        ]
+
+        _, quotes = extract_per_source(
+            comments, SourceMetadata(source="appstore", source_id="app_x")
+        )
+
+        assert [q.text for q in quotes] == [c["content"] for c in comments[1:]]
+
     def test_empty_pool_skips_llm_call(self, mocker):
         mock_llm = _mock_llm(mocker, [])
         metadata = SourceMetadata(source="youtube", source_id="vid_x")
@@ -152,157 +168,52 @@ class TestEngagementFloor:
 
 
 class TestPromptTokenBudget:
-    """The prompt is bounded in tokens, the unit the API rejects on.
+    """Every quote in the pool is sent, in batches that each fit the token budget.
 
     Regression for a 2026-09-08 run: 100 App Store reviews built a 31k-token
     request against a 30k TPM limit and every App Store source failed with
-    `Request too large for gpt-4o`. A quote *count* cap could not prevent that
-    because review length varies; this budget can.
+    `Request too large for gpt-4o`.
     """
 
-    def _reviews(self, n, chars=400, start_votes=1):
-        """n distinct reviews of roughly *chars* each, descending by votes."""
-        return [
-            {"vote_count": str(start_votes + n - 1 - i),
-             "content": f"Review {i}: " + "the sync keeps failing. " * (chars // 24)}
-            for i in range(n)
+    METADATA = SourceMetadata(source="appstore", source_id="app_x")
+
+    def test_every_quote_is_sent_once_within_budget(self, mocker):
+        mock_llm = _mock_llm(mocker, [])
+        comments = [{"content": f"Review {i}: " + "sync fails. " * 30} for i in range(200)]
+
+        _, quotes = extract_per_source(comments, self.METADATA)
+
+        prompts = [
+            "".join(m["content"] for m in call.kwargs["messages"])
+            for call in mock_llm.call_args_list
         ]
+        assert len(quotes) == 200
+        assert all("".join(prompts).count(f'"{q.text}"') == 1 for q in quotes)
+        for prompt in prompts:
+            assert len(prompt) / TOKEN_ESTIMATE_CHARS_PER_TOKEN <= PER_SOURCE_PROMPT_TOKEN_BUDGET
 
-    def _prompt_tokens(self, mock_llm):
-        msgs = mock_llm.call_args.kwargs["messages"]
-        chars = sum(len(m["content"]) for m in msgs)
-        return chars / TOKEN_ESTIMATE_CHARS_PER_TOKEN
-
-    def test_oversized_pool_is_trimmed_under_budget(self, mocker):
-        mock_llm = _mock_llm(mocker, [])
-        # ~200 long reviews: far past the budget, as the failing run was.
-        comments = self._reviews(200)
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        _, quotes = extract_per_source(comments, metadata)
-
-        assert len(quotes) < len(comments)
-        assert self._prompt_tokens(mock_llm) <= PER_SOURCE_PROMPT_TOKEN_BUDGET
-
-    def test_budget_holds_for_a_pathologically_long_review(self, mocker):
-        """One enormous review must not blow the budget on its own — the run
-        that failed had a single request exceed the entire TPM limit."""
-        mock_llm = _mock_llm(mocker, [])
+    def test_review_too_long_for_any_batch_is_skipped(self, mocker):
+        _mock_llm(mocker, [])
         comments = [
             {"vote_count": "500", "content": "x " * 40000},
             {"vote_count": "5", "content": "Sync between devices keeps dropping."},
         ]
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
 
-        _, quotes = extract_per_source(comments, metadata)
+        _, quotes = extract_per_source(comments, self.METADATA)
 
-        assert self._prompt_tokens(mock_llm) <= PER_SOURCE_PROMPT_TOKEN_BUDGET
-        # The giant review is dropped; the affordable one still gets through.
         assert [q.like_count for q in quotes] == [5]
 
-    def test_budget_applies_to_youtube_too(self, mocker):
-        """Unlike the engagement floor, the budget is not per-source opt-in —
-        it guards a hard API limit that no source is exempt from."""
-        mock_llm = _mock_llm(mocker, [])
-        comments = [
-            {"Likes": 200 - i, "Text": f"Comment {i}: " + "the app crashes constantly. " * 20}
-            for i in range(200)
-        ]
-        metadata = SourceMetadata(source="youtube", source_id="vid_x")
+    def test_pain_items_from_every_batch_are_kept(self, mocker):
+        def cite_first_quote(**kwargs):
+            quote_id = re.search(r"q_[0-9a-f]{8}", kwargs["messages"][1]["content"]).group()
+            return json.dumps({"pain_items": [{"text": "sync fails", "quote_ids": [quote_id]}]})
 
-        _, quotes = extract_per_source(comments, metadata)
+        mock_llm = mocker.patch(LLM_TARGET, side_effect=cite_first_quote)
+        comments = [{"content": f"Review {i}: " + "sync fails. " * 30} for i in range(200)]
 
-        assert len(quotes) < len(comments)
-        assert self._prompt_tokens(mock_llm) <= PER_SOURCE_PROMPT_TOKEN_BUDGET
+        pain_items, _ = extract_per_source(comments, self.METADATA)
 
-    def test_one_giant_quote_does_not_empty_the_pool(self, mocker):
-        """A quote too large to fit is skipped, not treated as a stopping
-        point. Stopping there let a single rambling top-voted review discard
-        every remaining quote and lose the whole source."""
-        _mock_llm(mocker, [])
-        comments = [
-            {"vote_count": "500", "content": "x " * 40000},
-            {"vote_count": "5", "content": "Sync between devices keeps dropping."},
-            {"vote_count": "4", "content": "Reminders fire hours after they are due."},
-        ]
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        _, quotes = extract_per_source(comments, metadata)
-
-        assert [q.like_count for q in quotes] == [5, 4]
-
-    def test_trim_keeps_the_highest_vote_quotes(self, mocker):
-        _mock_llm(mocker, [])
-        comments = self._reviews(200)
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        _, quotes = extract_per_source(comments, metadata)
-
-        kept = [q.like_count for q in quotes]
-        # Uniform length, so the survivors are exactly the top-voted prefix.
-        assert kept == sorted(kept, reverse=True)
-        assert max(kept) == 200
-        assert min(kept) == 200 - len(kept) + 1
-
-    def test_trim_preserves_original_order(self, mocker):
-        """The budget chooses *which* quotes, never how they are presented."""
-        _mock_llm(mocker, [])
-        comments = self._reviews(200)
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        _, quotes = extract_per_source(comments, metadata)
-
-        assert quotes[0].text.startswith("Review 0:")
-
-    def test_trim_is_deterministic_across_runs(self, mocker):
-        """Ties break on original order, so quote_ids stay stable across
-        re-runs of identical input."""
-        _mock_llm(mocker, [])
-        comments = [
-            {"vote_count": "3", "content": f"Tied review {i}: " + "sync fails. " * 30}
-            for i in range(200)
-        ]
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        first = extract_per_source(comments, metadata)[1]
-        second = extract_per_source(comments, metadata)[1]
-
-        assert [q.quote_id for q in first] == [q.quote_id for q in second]
-        assert 0 < len(first) < len(comments)
-
-    def test_pool_under_budget_is_untouched(self, mocker):
-        _mock_llm(mocker, [])
-        comments = self._reviews(5, chars=100)
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        _, quotes = extract_per_source(comments, metadata)
-
-        assert len(quotes) == 5
-
-    def test_quotes_are_dropped_never_truncated(self, mocker):
-        """Grounding depends on quotes being verbatim, so a quote that does not
-        fit is dropped whole rather than clipped."""
-        _mock_llm(mocker, [])
-        comments = self._reviews(200)
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        _, quotes = extract_per_source(comments, metadata)
-
-        originals = {c["content"].strip() for c in comments}
-        assert all(q.text in originals for q in quotes)
-
-    def test_budget_prices_the_line_the_prompt_carries(self, mocker):
-        """The estimate must price the rendered line, not the raw text — the
-        quote_id and likes prefix are real prompt cost."""
-        mock_llm = _mock_llm(mocker, [])
-        comments = self._reviews(200)
-        metadata = SourceMetadata(source="appstore", source_id="app_x")
-
-        _, quotes = extract_per_source(comments, metadata)
-
-        user_msg = mock_llm.call_args.kwargs["messages"][1]["content"]
-        for q in quotes:
-            assert f'{q.quote_id} (likes={q.like_count}): "{q.text}"' in user_msg
+        assert len(pain_items) == mock_llm.call_count > 1
 
 
 class TestQuoteIdStability:

@@ -141,8 +141,8 @@ def test_list_reviews_maps_vendor_entries_to_domain_rows(mocker):
     result = appstore.list_reviews("123", "mostRecent", page=1)
 
     assert result == [
-        {"content": "Love it", "vote_count": "10"},
-        {"content": "Hate it", "vote_count": "2"},
+        {"content": "Love it", "vote_count": "10", "rating": "5"},
+        {"content": "Hate it", "vote_count": "2", "rating": "1"},
     ]
 
 

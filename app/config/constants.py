@@ -35,6 +35,9 @@ MIN_ENGAGEMENT_VOTES: dict[str, int] = {
     "youtube": 1,
 }
 
+# App Store reviews above this are skipped: 5-star ones are mostly praise.
+MAX_REVIEW_STARS = 4
+
 # Input token caps that keep each request under OpenAI's 30k tokens-per-minute
 # limit. max_tokens counts towards that limit too.
 PER_SOURCE_PROMPT_TOKEN_BUDGET = 6000

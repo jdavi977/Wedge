@@ -61,6 +61,7 @@ def list_reviews(
     for item in entry:
         rows.append(
             {
+                "rating": (item.get("im:rating") or {}).get("label"),
                 "content": (item.get("content") or {}).get("label"),
                 "vote_count": (item.get("im:voteCount") or {}).get("label"),
             }

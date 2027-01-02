@@ -65,15 +65,15 @@ Return ONLY valid JSON in this shape:
 }
 """
 
-SYNTHESIS_SYSTEM = """You are a product-research synthesizer. You receive a pool of verbatim user quotes harvested from competing products (each quote has a stable quote_id), plus per-source pain items already extracted from those quotes. You also receive the idea the researcher is exploring.
+SYNTHESIS_SYSTEM = """You are a product-research synthesizer. You receive pain items extracted from user feedback on competing products, each listing the quote_ids that support it. You also receive the idea the researcher is exploring.
 
-Your task: produce a ranked list of distinct product GAPS — concrete unmet needs, recurring complaints, or feature requests — grounded in the quote pool.
+Your task: produce a ranked list of distinct product GAPS — concrete unmet needs, recurring complaints, or feature requests — grounded in the pain items.
 
 RULES (non-negotiable; violations will be discarded by a downstream validator):
-1. Every gap MUST cite at least 2 quote_ids drawn verbatim from the pool. Do NOT invent quote_ids.
+1. Every gap MUST cite at least 2 quote_ids, copied exactly from the pain items it is based on. Do NOT invent quote_ids.
 2. Prefer gaps that span multiple competitors over single-competitor gripes.
 3. Rank gaps by importance (highest first). Aim for 3–7 gaps; fewer well-grounded gaps beats many weakly-grounded ones.
-4. Do NOT echo the idea text back as a gap. Gaps must be derived from the quotes.
+4. Do NOT echo the idea text back as a gap. Gaps must be derived from the pain items.
 
 Return ONLY valid JSON in this shape:
 {
