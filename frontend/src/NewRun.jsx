@@ -11,8 +11,8 @@ import {
   ErrorStateCard,
   SourceIcon,
 } from "./components/atoms";
+import { API_BASE, readError } from "./api";
 
-const API_BASE = import.meta.env.VITE_API_BASE;
 
 // Turn Retry-After seconds into text, or "" if missing.
 function formatRetryAfter(retryAfterRaw) {
@@ -33,21 +33,13 @@ function rateLimitMessage(res, detail) {
     case "busy":
       return `Another run is already in progress — the engine handles one run at a time.${retryLine || " Please try again shortly."}`;
     default:
-      return `${detail || "The engine is busy."}${retryLine}`;
+      return `${detail}${retryLine}`;
   }
 }
 
-// Turn an error response into a readable message.
-async function readError(res) {
-  let detail = "";
-  try {
-    const body = await res.json();
-    detail = typeof body?.detail === "string" ? body.detail : JSON.stringify(body?.detail ?? body);
-  } catch {
-    detail = res.statusText;
-  }
-  if (res.status === 429) return rateLimitMessage(res, detail);
-  return detail || `Request failed (${res.status}).`;
+async function runErrorMessage(res) {
+  const detail = await readError(res);
+  return res.status === 429 ? rateLimitMessage(res, detail) : detail;
 }
 
 // Build a competitor from a pasted URL.
@@ -123,7 +115,7 @@ export default function NewRun() {
         body: JSON.stringify({ idea: idea.trim() }),
       });
       if (!res.ok) {
-        setError(await readError(res));
+        setError(await runErrorMessage(res));
         return;
       }
       const data = await res.json();
@@ -160,7 +152,7 @@ export default function NewRun() {
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        setError(await readError(res));
+        setError(await runErrorMessage(res));
         return;
       }
       navigate(`/runs/${preflight.run_id}`);
@@ -313,8 +305,7 @@ function PublicByUrlNote() {
       <div>
         <strong style={{ color: "var(--tie-fg-1)" }}>Public by URL.</strong> Completed runs appear on
         the public feed at their own
-        URL. We don&apos;t index them in search engines; raw review text is PII-stripped at persist
-        time.
+        URL. We don&apos;t index them in search engines.
       </div>
     </div>
   );

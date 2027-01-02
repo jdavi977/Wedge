@@ -3,7 +3,7 @@ import { Route, Routes, useLocation } from "react-router-dom";
 import "./App.css";
 import SiteHeader from "./components/SiteHeader";
 import SiteFooter from "./components/SiteFooter";
-import HomeV2 from "./HomeV2";
+import Home from "./Home";
 import NewRun from "./NewRun";
 import RunResult from "./RunResult";
 import AllRuns from "./AllRuns";
@@ -22,7 +22,7 @@ function App() {
 
       <main className="tie-main">
         <Routes>
-          <Route path="/" element={<HomeV2 />} />
+          <Route path="/" element={<Home />} />
           <Route path="/runs/new" element={<NewRun />} />
           <Route path="/runs/all" element={<AllRuns />} />
           <Route path="/runs/:id" element={<RunResult />} />

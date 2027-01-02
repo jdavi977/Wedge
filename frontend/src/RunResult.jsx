@@ -14,9 +14,9 @@ import {
   MetricCell,
   StepBadge,
 } from "./components/atoms";
+import { API_BASE, readError } from "./api";
 import { absoluteTime, sourceColor, sourceColorFromToken, sourceLabel } from "./format";
 
-const API_BASE = import.meta.env.VITE_API_BASE;
 const POLL_MS = 5000;
 
 // What to show for each failure_reason.
@@ -41,17 +41,6 @@ const FAILURE_COPY = {
 const LEGEND_SOURCES = ["appstore", "youtube"];
 
 const POLLING_STATES = new Set(["pending", "preflight_ready", "running"]);
-
-async function readError(res) {
-  let detail = "";
-  try {
-    const body = await res.json();
-    detail = typeof body?.detail === "string" ? body.detail : JSON.stringify(body?.detail ?? body);
-  } catch {
-    detail = res.statusText;
-  }
-  return detail || `Request failed (${res.status}).`;
-}
 
 export default function RunResult() {
   const { id: runId } = useParams();

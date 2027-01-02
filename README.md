@@ -22,19 +22,18 @@ The [live demo](https://trend-insight-engine.vercel.app) is read-only: you can b
 - **Idea-blinded extraction:** the step that pulls out complaints never sees your idea, so it can't favour complaints that flatter it.
 - **Grounded gaps:** every gap cites at least two user quotes from the run. Gaps that don't are dropped, so a run can come back empty.
 - **Spread:** each gap shows how many competitors it appears in, so you can tell a shared problem from a single app's.
-- **Redacted quotes:** emails, phone numbers, handles and detected names are removed before quotes are stored.
 
 ## Tech stack
 
 | Layer    | Tools                                                    |
 | -------- | -------------------------------------------------------- |
 | Frontend | React 19, Vite, React Router                             |
-| Backend  | Python, FastAPI, Pydantic, spaCy                         |
+| Backend  | Python, FastAPI, Pydantic                                |
 | LLM      | OpenAI `gpt-4o`                                          |
 | Data     | Supabase (PostgreSQL)                                    |
 | Sources  | YouTube Data API, iTunes Search and RSS reviews          |
 | Testing  | pytest                                                   |
-| Tooling  | GitHub Actions, ESLint, Docker                           |
+| Tooling  | GitHub Actions, ESLint                                   |
 | Hosting  | Vercel (frontend), Render (API), Supabase (database)     |
 
 ## Architecture
@@ -45,8 +44,7 @@ flowchart LR
     API --> PRE[Pre-flight<br/>find and rank competitors]
     PRE -->|you review and approve| ING[Ingestion<br/>reviews and comments]
     ING --> EXT[Extraction<br/>per source, idea-blinded]
-    EXT --> RED[Redaction<br/>regex and spaCy]
-    RED --> SYN[Synthesis<br/>grounded, ranked gaps]
+    EXT --> SYN[Synthesis<br/>grounded, ranked gaps]
     SYN --> DB[(PostgreSQL)]
     DB -->|results| API
 ```

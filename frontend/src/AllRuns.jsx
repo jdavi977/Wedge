@@ -6,21 +6,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { PrimaryButton, SecondaryButton, Spinner, ErrorBanner } from "./components/atoms";
+import { API_BASE, readError } from "./api";
 import { relativeTime } from "./format";
 
-const API_BASE = import.meta.env.VITE_API_BASE;
 const PAGE_SIZE = 10;
-
-async function readError(res) {
-  let detail = "";
-  try {
-    const body = await res.json();
-    detail = typeof body?.detail === "string" ? body.detail : JSON.stringify(body?.detail ?? body);
-  } catch {
-    detail = res.statusText;
-  }
-  return detail || `Request failed (${res.status}).`;
-}
 
 // One feed page. `before` is the oldest `completed_at` of the previous page.
 async function fetchPage(before) {

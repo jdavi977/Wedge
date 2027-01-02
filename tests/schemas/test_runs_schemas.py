@@ -44,7 +44,7 @@ def _quote(qid="q1", **overrides):
         "quote_id": qid,
         "source": "youtube",
         "source_id": "abc",
-        "text_redacted": "this is the redacted text",
+        "text": "this is the quote text",
         "like_count": 0,
     }
     return Quote(**{**base, **overrides})

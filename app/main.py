@@ -4,7 +4,7 @@ import os
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import errors, health, runs
+from app.api import health, runs
 from app.config import settings
 from app.config.secrets import SPENDING_KEY_NAMES, keyChecker
 
@@ -56,8 +56,6 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(runs.router)
-
-    errors.register_exception_handlers(app)
 
     return app
 

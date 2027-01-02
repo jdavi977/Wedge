@@ -4,7 +4,6 @@ The pipeline's external edges are mocked at the module boundary:
 - fetching via `_fetch_comments`
 - per-source extraction via `extract_per_source`
 - synthesis via `synthesize`
-- PII redaction via `redact`
 - persistence via the supabase update/insert functions
 
 …leaving the real orchestration (fan-out, semaphore, pooling, state transitions,
@@ -34,7 +33,7 @@ def _competitor(source="youtube", identifier="vid_1", url="https://youtu.be/vid_
 
 def _quote(qid, source="youtube", source_id="vid_1", text="sync is broken"):
     return Quote(quote_id=qid, source=source, source_id=source_id,
-                 text_redacted=text, like_count=10)
+                 text=text, like_count=10)
 
 
 def _gap(gap_id="gap_001", evidence=("q01", "q02")):
@@ -56,7 +55,6 @@ def _wire_pipeline(mocker, *, extract_returns, gaps, coverage):
     """Mock every pipeline edge; return the persistence mocks for assertions."""
     mocker.patch.object(pipeline, "_fetch_comments", return_value=[{"Likes": 100, "Text": "x"}])
     mocker.patch.object(pipeline, "extract_per_source", side_effect=extract_returns)
-    mocker.patch.object(pipeline, "redact", side_effect=lambda t: t.replace("john@example.com", "[REDACTED_EMAIL]"))
     mocker.patch("app.pipeline.synthesize", return_value=(gaps, coverage))
     done = mocker.patch.object(pipeline, "update_idea_run_done")
     failed = mocker.patch.object(pipeline, "update_idea_run_failed")
@@ -116,28 +114,9 @@ class TestRunPipeline:
         assert {q.quote_id for q in pooled_quotes} == {"q01", "q02"}
         assert len(pooled_pain) == 2
 
-    def test_redaction_applied_before_persistence(self, mocker):
-        competitors = [_competitor(identifier="vid_1")]
-        raw_quote = _quote("q01", text="email me at john@example.com please")
-        _wire_pipeline(
-            mocker,
-            extract_returns=[([], [raw_quote])],
-            gaps=[],
-            coverage=Coverage(quotes_retrieved=1, quotes_cited=0, citation_ratio=0.0),
-        )
-        done = mocker.patch.object(pipeline, "update_idea_run_done")
-
-        asyncio.run(pipeline.run_pipeline(run_id=RUN_ID, idea="idea",
-                                     competitors=competitors))
-
-        persisted = done.call_args.kwargs["quotes"]["q01"]["text_redacted"]
-        assert "john@example.com" not in persisted
-        assert "[REDACTED_EMAIL]" in persisted
-
     def test_semaphore_caps_concurrent_openai_calls(self, mocker):
         competitors = [_competitor(identifier=f"vid_{i}", url=f"https://youtu.be/vid_{i}") for i in range(10)]
         mocker.patch.object(pipeline, "_fetch_comments", return_value=[])
-        mocker.patch.object(pipeline, "redact", side_effect=lambda t: t)
         mocker.patch("app.pipeline.synthesize",
                      return_value=([], Coverage(quotes_retrieved=0, quotes_cited=0, citation_ratio=0.0)))
         mocker.patch.object(pipeline, "update_idea_run_done")

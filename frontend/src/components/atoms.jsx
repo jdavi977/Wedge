@@ -358,7 +358,7 @@ export function QuoteBlock({ quote, sourceName, compact, style }) {
           textWrap: "pretty",
         }}
       >
-        “{quote.text_redacted}”
+        “{quote.text}”
       </blockquote>
       <figcaption
         style={{

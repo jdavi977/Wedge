@@ -1,7 +1,7 @@
 """Shared fixtures for the test suite.
 
 External services (YouTube Data API, iTunes RSS, OpenAI, Supabase) are mocked
-at their call sites. Pure modules (redact, schemas) run for real —
+at their call sites. Pure modules (schemas) run for real —
 mocking deterministic functions tests nothing.
 """
 from __future__ import annotations

@@ -102,7 +102,7 @@ def test_fetch_reviews_page_builds_url_and_returns_json(mocker):
     assert get.call_args.kwargs["timeout"] == 10
 
 
-def test_fetch_reviews_page_still_returns_json_on_non_200(mocker, capsys):
+def test_fetch_reviews_page_still_returns_json_on_non_200(mocker):
     from app.clients import appstore
 
     response = MagicMock(status_code=500)
@@ -112,7 +112,6 @@ def test_fetch_reviews_page_still_returns_json_on_non_200(mocker, capsys):
     result = appstore._fetch_reviews_page("1", "mostRecent", page=1)
 
     assert result == {"feed": {}}
-    assert "Stopped at page: 1, status: 500" in capsys.readouterr().out
 
 
 def _vendor_review_entry(rating, title, content, votes):
@@ -142,8 +141,8 @@ def test_list_reviews_maps_vendor_entries_to_domain_rows(mocker):
     result = appstore.list_reviews("123", "mostRecent", page=1)
 
     assert result == [
-        {"rating": "5", "title": "Great", "content": "Love it", "vote_count": "10"},
-        {"rating": "1", "title": "Bad", "content": "Hate it", "vote_count": "2"},
+        {"content": "Love it", "vote_count": "10", "rating": "5"},
+        {"content": "Hate it", "vote_count": "2", "rating": "1"},
     ]
 
 

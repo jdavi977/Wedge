@@ -2,8 +2,8 @@
 
     find_competitors    idea -> competitors for the user to review
     run_pipeline        competitors -> saved gaps:
-      _process_source     for each competitor: fetch, extract, redact
-      synthesize          all sources together: quotes and pain items -> gaps
+      _process_source     for each competitor: fetch and extract
+      synthesize          all sources together: pain items -> gaps
 
 The idea is never passed to the per-source steps, so the LLM cannot favour
 complaints that fit it.
@@ -29,6 +29,7 @@ from app.clients.supabase import (
 from app.clients.youtube import list_comment_threads, search_videos
 from app.config.constants import (
     APP_REVIEW_PAGES,
+    MAX_REVIEW_STARS,
     MIN_ENGAGEMENT_VOTES,
     MODEL_ROUTING,
     OPENAI_CONCURRENCY,
@@ -48,7 +49,6 @@ from app.prompts import (
     RANK_SYSTEM,
     SYNTHESIS_SYSTEM,
 )
-from app.redact import redact
 from app.schemas.runs import (
     Competitor,
     Coverage,
@@ -221,7 +221,7 @@ def _backoff_delay(attempt: int) -> float:
 async def _process_source(
     competitor: Competitor, semaphore: asyncio.Semaphore
 ) -> _SourceResult:
-    """Fetch, extract and redact one source."""
+    """Fetch and extract one source."""
     comments = await asyncio.to_thread(_fetch_comments, competitor)
     metadata = SourceMetadata(
         source=competitor.source,
@@ -232,10 +232,7 @@ async def _process_source(
         pain_items, quotes = await asyncio.to_thread(
             extract_per_source, comments, metadata
         )
-    redacted = [
-        q.model_copy(update={"text_redacted": redact(q.text_redacted)}) for q in quotes
-    ]
-    return _SourceResult(competitor, pain_items, redacted)
+    return _SourceResult(competitor, pain_items, quotes)
 
 
 def _partial_sources(
@@ -309,29 +306,27 @@ def extract_per_source(
 ) -> tuple[list[PainItem], list[Quote]]:
     """Return the pain items found in the comments, and the quotes the LLM was shown."""
     pool = _build_quote_pool(comments, source_metadata)
-    quotes = _fit_quotes_to_budget(pool, source_metadata)
-    if len(quotes) < len(pool):
-        logger.info(
-            "quote pool for %s:%s trimmed to %d-token budget: %d/%d quotes kept",
-            source_metadata.source, source_metadata.source_id,
-            PER_SOURCE_PROMPT_TOKEN_BUDGET, len(quotes), len(pool),
-        )
-    if not quotes:
-        return [], []
+    batches = _split_into_batches(pool, source_metadata)
 
-    raw = _ask_llm(
-        "per_source_extract", EXTRACT_SYSTEM, _extract_message(quotes, source_metadata)
-    )
-    candidates = _parse_items(raw, "pain_items")
-    return _validate_pain_items(candidates, quotes, source_metadata), quotes
+    pain_items: list[PainItem] = []
+    for batch in batches:
+        raw = _ask_llm(
+            "per_source_extract", EXTRACT_SYSTEM, _extract_message(batch, source_metadata)
+        )
+        candidates = _parse_items(raw, "pain_items")
+        pain_items.extend(_validate_pain_items(candidates, batch, source_metadata))
+    return pain_items, [q for batch in batches for q in batch]
 
 
 def _build_quote_pool(comments: list[dict], metadata: SourceMetadata) -> list[Quote]:
-    """Turn comments into quotes, dropping unpopular, empty and duplicate ones."""
+    """Turn comments into quotes, dropping unpopular, 5-star, empty and duplicate ones."""
     min_votes = MIN_ENGAGEMENT_VOTES.get(metadata.source)
     pool: dict[str, Quote] = {}
     for row in comments:
         votes = _vote_count(row)
+        rating = _star_rating(row)
+        if rating is not None and rating > MAX_REVIEW_STARS:
+            continue
         if min_votes is not None and votes < min_votes:
             continue
         text = (row.get("Text") or row.get("content") or "").strip()
@@ -344,7 +339,7 @@ def _build_quote_pool(comments: list[dict], metadata: SourceMetadata) -> list[Qu
             quote_id=quote_id,
             source=metadata.source,
             source_id=metadata.source_id,
-            text_redacted=text,
+            text=text,
             like_count=max(votes, 0),
         ))
     return list(pool.values())
@@ -358,25 +353,38 @@ def _vote_count(row: dict) -> int:
         return 0
 
 
-def _fit_quotes_to_budget(
-    quotes: list[Quote], metadata: SourceMetadata
-) -> list[Quote]:
-    """Keep the most-liked quotes that fit the token budget.
+def _star_rating(row: dict) -> int | None:
+    """Return a review's stars, or None if it has none (YouTube)."""
+    try:
+        return int(row.get("rating"))
+    except (ValueError, TypeError):
+        return None
 
-    A quote that is too long is skipped, never shortened, so evidence stays verbatim.
+
+def _split_into_batches(
+    quotes: list[Quote], metadata: SourceMetadata
+) -> list[list[Quote]]:
+    """Split quotes into batches that each fit the token budget.
+
+    A quote too long for any batch is skipped, never shortened, so evidence stays verbatim.
     """
-    remaining = (
+    space = (
         PER_SOURCE_PROMPT_TOKEN_BUDGET
         - estimate_tokens(EXTRACT_SYSTEM)
         - estimate_tokens(_extract_message([], metadata))
     )
-    keep: set[str] = set()
-    for quote in sorted(quotes, key=lambda q: -q.like_count):
+    batches: list[list[Quote]] = []
+    used = 0
+    for quote in quotes:
         cost = estimate_tokens(_extract_quote_line(quote)) + 1  # +1 for the newline
-        if cost <= remaining:
-            keep.add(quote.quote_id)
-            remaining -= cost
-    return [q for q in quotes if q.quote_id in keep]
+        if cost > space:
+            continue
+        if not batches or used + cost > space:  # start a new batch
+            batches.append([])
+            used = 0
+        batches[-1].append(quote)
+        used += cost
+    return batches
 
 
 def _extract_message(quotes: list[Quote], metadata: SourceMetadata) -> str:
@@ -391,7 +399,7 @@ def _extract_message(quotes: list[Quote], metadata: SourceMetadata) -> str:
 
 
 def _extract_quote_line(q: Quote) -> str:
-    return f'  {q.quote_id} (likes={q.like_count}): "{q.text_redacted}"'
+    return f'  {q.quote_id} (likes={q.like_count}): "{q.text}"'
 
 
 def _validate_pain_items(
@@ -429,16 +437,15 @@ def synthesize(
 ) -> tuple[list[GapItem], Coverage]:
     """Ask the LLM for gaps and drop any that are not backed by real quotes.
 
-    Coverage is measured against every retrieved quote, not just those sent.
+    Coverage is measured against every quote extraction read, not just those cited.
     """
-    sent_quotes, sent_pain = _fit_pain_items_to_budget(idea, quotes, pain_items)
-    if not sent_quotes:
+    sent_pain = _fit_pain_items_to_budget(idea, pain_items)
+    if not sent_pain:
         return [], _coverage(quotes, [])
 
-    raw = _ask_llm(
-        "synthesis", SYNTHESIS_SYSTEM, _synthesis_message(idea, sent_quotes, sent_pain)
-    )
-    quotes_by_id = {q.quote_id: q for q in sent_quotes}
+    raw = _ask_llm("synthesis", SYNTHESIS_SYSTEM, _synthesis_message(idea, sent_pain))
+    sent_ids = {qid for p in sent_pain for qid in p.quote_ids}
+    quotes_by_id = {q.quote_id: q for q in quotes if q.quote_id in sent_ids}
     gaps: list[GapItem] = []
     for candidate in _parse_items(raw, "gaps"):
         gap = _build_gap(candidate, len(gaps) + 1, quotes_by_id)
@@ -447,43 +454,26 @@ def synthesize(
     return gaps, _coverage(quotes, gaps)
 
 
-def _fit_pain_items_to_budget(
-    idea: str, quotes: list[Quote], pain_items: list[PainItem]
-) -> tuple[list[Quote], list[PainItem]]:
-    """Pick the pain items, and the quotes they cite, that fit the token budget.
-
-    A pain item is kept with all its quotes or skipped entirely.
-    """
-    quotes_by_id = {q.quote_id: q for q in quotes}
+def _fit_pain_items_to_budget(idea: str, pain_items: list[PainItem]) -> list[PainItem]:
+    """Pick the pain items that fit the token budget."""
     remaining = (
         SYNTHESIS_PROMPT_TOKEN_BUDGET
         - estimate_tokens(SYNTHESIS_SYSTEM)
-        - estimate_tokens(_synthesis_message(idea, [], []))
+        - estimate_tokens(_synthesis_message(idea, []))
     )
-    kept_pain: set[int] = set()
-    kept_quotes: set[str] = set()
+    kept: set[int] = set()
     for i in _round_robin_by_source(pain_items):
-        new_quotes = [
-            qid for qid in dict.fromkeys(pain_items[i].quote_ids)
-            if qid in quotes_by_id and qid not in kept_quotes
-        ]
-        lines = [_pain_line(pain_items[i])]
-        lines += [_synthesis_quote_line(quotes_by_id[qid]) for qid in new_quotes]
-        cost = sum(estimate_tokens(line) + 1 for line in lines)  # +1 per newline
+        cost = estimate_tokens(_pain_line(pain_items[i])) + 1  # +1 for the newline
         if cost <= remaining:
-            kept_pain.add(i)
-            kept_quotes.update(new_quotes)
+            kept.add(i)
             remaining -= cost
 
-    if len(kept_pain) < len(pain_items):
+    if len(kept) < len(pain_items):
         logger.info(
             "synthesis prompt trimmed to %d-token budget: %d/%d pain items kept",
-            SYNTHESIS_PROMPT_TOKEN_BUDGET, len(kept_pain), len(pain_items),
+            SYNTHESIS_PROMPT_TOKEN_BUDGET, len(kept), len(pain_items),
         )
-    return (
-        [q for q in quotes if q.quote_id in kept_quotes],
-        [p for i, p in enumerate(pain_items) if i in kept_pain],
-    )
+    return [p for i, p in enumerate(pain_items) if i in kept]
 
 
 def _round_robin_by_source(pain_items: list[PainItem]) -> list[int]:
@@ -499,20 +489,9 @@ def _round_robin_by_source(pain_items: list[PainItem]) -> list[int]:
     return [q[turn] for turn in range(longest) for q in queues if turn < len(q)]
 
 
-def _synthesis_message(
-    idea: str, quotes: list[Quote], pain_items: list[PainItem]
-) -> str:
-    quote_lines = "\n".join(_synthesis_quote_line(q) for q in quotes)
-    pain_lines = "\n".join(_pain_line(p) for p in pain_items) or "  (none)"
-    return (
-        f"idea: {idea}\n"
-        f"\nQuote pool ({len(quotes)} quotes):\n{quote_lines}"
-        f"\n\nPer-source pain items ({len(pain_items)}):\n{pain_lines}"
-    )
-
-
-def _synthesis_quote_line(q: Quote) -> str:
-    return f'  {q.quote_id} [{q.source}/{q.source_id}, likes={q.like_count}]: "{q.text_redacted}"'
+def _synthesis_message(idea: str, pain_items: list[PainItem]) -> str:
+    pain_lines = "\n".join(_pain_line(p) for p in pain_items)
+    return f"idea: {idea}\n\nPer-source pain items ({len(pain_items)}):\n{pain_lines}"
 
 
 def _pain_line(p: PainItem) -> str:
@@ -522,7 +501,7 @@ def _pain_line(p: PainItem) -> str:
 def _build_gap(
     candidate: dict, ordinal: int, quotes_by_id: dict[str, Quote]
 ) -> GapItem | None:
-    """Build a gap, or return None unless it cites 2+ quotes the LLM was shown."""
+    """Build a gap, or return None unless it cites 2+ quotes from the pain items sent."""
     cited_ids = candidate.get("evidence_quote_ids") or []
     if not isinstance(cited_ids, list):
         return None
